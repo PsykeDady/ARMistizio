@@ -1,0 +1,101 @@
+# GUIBox64 — Requisiti
+
+Nome provvisorio. Stato: **progettazione**, nessun codice scritto (22/12/2026).
+
+## 1. Idea
+
+Un'interfaccia grafica che esegue programmi **Linux x86-64** su computer e tablet **ARM64** tramite [box64](https://github.com/ptitSeb/box64), in modo semplice, come Rosetta su Mac.
+
+La filosofia è quella di Lutris, Bottles e winetricks (libreria di programmi, ambienti separati, correzioni pronte), ma applicata ai programmi Linux per PC e **non** a quelli Windows.
+
+L'utente non deve conoscere box64, variabili d'ambiente o librerie.
+
+## 2. Uso tipico
+
+1. L'utente apre GUIBox64 e trascina dentro un programma per PC.
+2. GUIBox64 riconosce il tipo di programma e sceglie la ricetta adatta.
+3. Il programma compare nella libreria e nel menu del desktop, con nome e icona.
+4. Si avvia con un clic, come un programma nativo.
+5. Se va in crash, GUIBox64 spiega in parole semplici cosa è successo e propone un rimedio.
+
+## 3. Requisiti funzionali
+
+Priorità: **M** = prima versione, **S** = subito dopo, **F** = futuro.
+
+### Importazione
+- **M** Cartella già pronta, `.tar.gz`/`.tar.xz`/`.tar.zst`, `.deb`, AppImage.
+- **M** Riconoscere l'architettura e rifiutare con un messaggio chiaro ciò che non è x86-64 Linux.
+- **M** Trovare l'eseguibile principale, il nome e l'icona; chiedere solo in caso di dubbio.
+- **M** Non eseguire gli script di installazione contenuti nei pacchetti.
+- **S** `.rpm` e pacchetti Arch x86-64.
+- **F** Programmi a 32 bit (i386) tramite Box32.
+
+### Libreria e avvio
+- **M** Elenco dei programmi con icona: avvia, arresta, impostazioni, rimuovi.
+- **M** Voce nel menu del desktop, creata e rimossa insieme al programma.
+- **M** Una cartella per programma, con programma, dati e log. La rimozione mostra prima cosa verrà cancellato.
+- **S** Apertura di file e link con il programma scelto.
+- **S** Aggiornare un programma mantenendone i dati.
+
+### Ricette e correzioni
+- **M** Ricette in file di testo: aggiungerne una non richiede di modificare l'app.
+- **M** Ricette per famiglia: Generica, Chromium, Electron.
+- **M** Correzioni riutilizzabili fra più ricette (variabili di box64, argomenti, librerie da precaricare, librerie da nascondere).
+- **M** Prima correzione disponibile: libreria di compatibilità per Chromium (vedi `memory.md`).
+- **S** Impostazioni avanzate modificabili per singolo programma, con ritorno ai valori della ricetta.
+- **S** Ricette per programmi specifici e per altre famiglie (Unity, Qt, Java...).
+- **F** Aggiornamento e condivisione delle ricette.
+
+### Librerie x86 mancanti
+- **M** Elencare le librerie che mancano, distinguendo quelle già fornite da box64.
+- **S** Scaricarle dai pacchetti ufficiali x86-64 di Arch Linux, con verifica della firma o del checksum, in una cartella separata dal sistema.
+
+### Diagnosi
+- **M** Log per programma, senza i messaggi innocui più ripetitivi (sempre consultabile per intero).
+- **M** Distinguere: avviato, uscita normale, crash.
+- **S** Riconoscere gli errori noti e proporre la correzione corrispondente.
+- **S** Esportare un rapporto, mostrando prima all'utente il contenuto.
+
+### Versione nativa
+- **S** Se il programma esiste per ARM64, consigliarla: è più veloce e più stabile.
+
+## 4. Requisiti non funzionali
+
+- **Ambiente principale:** ArchDroid (Arch Linux ARM + KDE Plasma sotto PRoot, Android senza root). Deve poter funzionare anche su un normale Linux ARM64, senza dipendere da ArchDroid.
+- **Installabile dal solo tablet:** niente PC, niente comandi manuali, niente AI.
+- **Solo fonti ufficiali:** repository della distribuzione e sorgenti o pacchetti degli autori. Versioni fissate e checksum verificati.
+- **Nessun root** e nessuna funzione che Android nega: namespace, `binfmt_misc`, FUSE, systemd.
+- **Interfaccia** nativa ARM, coerente con Plasma, usabile con le dita, in italiano e inglese.
+- **Leggera:** la RAM del tablet è condivisa con Android; GUIBox64 non deve restare attiva dopo l'avvio di un programma, se non serve.
+- **Onesta:** non promettere compatibilità; indicare per ogni ricetta con quale versione e dispositivo è stata provata.
+- **Sicurezza:** i programmi importati girano con i permessi dell'utente e **senza isolamento**. L'app deve dirlo. Le ricette sono dati, non script arbitrari.
+
+## 5. Fuori dall'ambito
+
+- Programmi Windows (Wine, Proton).
+- Emulare un sistema operativo intero o una macchina virtuale.
+- Distribuire programmi di terzi o aggirarne licenze e protezioni.
+- Modificare box64, salvo correzioni da proporre agli autori.
+
+## 6. Prima versione: criteri di accettazione
+
+- [ ] Vivaldi x86-64 si importa da cartella e da `.deb`, si avvia dal menu e apre una pagina web.
+- [ ] Un'app Electron x86-64 si importa e si avvia.
+- [ ] Un programma semplice non Chromium si importa e si avvia.
+- [ ] Un'AppImage si importa senza FUSE.
+- [ ] Un file ARM64, uno Windows e uno danneggiato vengono rifiutati con un messaggio comprensibile.
+- [ ] Un crash provocato produce un log e un messaggio leggibile.
+- [ ] La rimozione elimina cartella e voce di menu, e nient'altro.
+- [ ] Tutto verificato sul tablet, partendo da un'installazione pulita.
+
+## 7. Decisioni aperte
+
+| Tema | Proposta | Stato |
+|---|---|---|
+| Nome | GUIBox64 | provvisorio |
+| Tecnologia | Python + PySide6 + Kirigami | da confermare |
+| Formato delle ricette | TOML (lettura inclusa in Python) | da confermare |
+| Cartella dei dati | `~/.local/share/guibox64/` | da confermare |
+| Distribuzione | casella in ArchDroid, insieme a box64 | da confermare |
+| Licenza | GPL-3.0-or-later, come ArchDroid | da confermare |
+| Programmi di prova oltre a Vivaldi | da scegliere | aperta |
