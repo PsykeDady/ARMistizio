@@ -1,0 +1,15 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# No namespaces here: skip bwrap's isolation options, run the command directly.
+while [ $# -gt 0 ]; do case $1 in
+ --setenv) export "$2=$3"; shift 3;;
+ --unsetenv) unset "$2"; shift 2;;
+ --clearenv) unset LD_PRELOAD; shift;;
+ --chdir) cd "$2" || exit 1; shift 2;;
+ --bind|--bind-try|--ro-bind|--ro-bind-try|--dev-bind|--dev-bind-try|--symlink|--file|--bind-data|--ro-bind-data|--chmod) shift 3;;
+ --dev|--proc|--tmpfs|--dir|--seccomp|--add-seccomp-fd|--uid|--gid|--hostname|--cap-add|--cap-drop|--sync-fd|--info-fd|--perms|--size|--remount-ro|--mqueue) shift 2;;
+ --) shift; break;;
+ --*) shift;;
+ *) break;; esac; done
+[ -n "$ARMISTIZIO_BWRAP_LOG" ] && echo "$*" >> "$ARMISTIZIO_BWRAP_LOG"
+exec "$@"

@@ -229,7 +229,7 @@ These rules remain active throughout the entire agent session.
 
 ---
 
-## 7. Project-Specific Rules (GUIBox64)
+## 7. Project-Specific Rules (ARMistizio)
 
 - Read `memory.md` first, then `requirements.md` before changing scope or behaviour. Open decisions (`requirements.md` §7) belong to the operator.
 - Reply to the operator in Italian, plainly and concisely.

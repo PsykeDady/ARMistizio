@@ -1,0 +1,27 @@
+# Programs using GTK 3. Tried with Geany.
+preload = ["libgtk3fix.so"]
+
+[match]
+libraries = ["libgtk-3.so.0"]
+
+[env]
+# X11 in many runs; on Wayland the window appears too, less tried.
+GDK_BACKEND = "x11"
+GTK_USE_PORTAL = "0"
+GTK_PATH = "{root}/usr/lib/gtk-3.0"
+GTK_IM_MODULE_FILE = "/dev/null"
+
+[[fix]]
+symptom = "crash (SIGSEGV) when using menus"
+cause = "box64 0.4.4 passes a wrong pointer to _XDeqAsyncHandler"
+solution = "libgtk3fix.so"
+
+[[fix]]
+symptom = "crash at start: GTK functions not found"
+cause = "box64 0.4.4 does not cover all of GTK 3 and GLib"
+solution = "x86 GTK (BOX64_PREFER_EMULATED)"
+
+[[fix]]
+symptom = "crash at start: icons cannot be loaded"
+cause = "GTK opens images in a bwrap sandbox, impossible without namespaces"
+solution = "fixes/bwrap: the image reader runs without that sandbox"

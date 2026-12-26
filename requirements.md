@@ -1,6 +1,8 @@
-# GUIBox64 — Requisiti
+# ARMistizio — Requisiti
 
-Nome provvisorio. Stato: **progettazione**, nessun codice scritto (22/12/2026).
+Stato: **progettazione e prove**, comando da terminale funzionante con Geany, interfaccia grafica non iniziata (26/12/2026).
+
+**Runner:** programma che avvia il software x86. Per ora solo box64.
 
 ## 1. Idea
 
@@ -12,11 +14,11 @@ L'utente non deve conoscere box64, variabili d'ambiente o librerie.
 
 ## 2. Uso tipico
 
-1. L'utente apre GUIBox64 e trascina dentro un programma per PC.
-2. GUIBox64 riconosce il tipo di programma e sceglie la ricetta adatta.
+1. L'utente apre ARMistizio e trascina dentro un programma per PC.
+2. ARMistizio riconosce il tipo di programma e sceglie la ricetta adatta.
 3. Il programma compare nella libreria e nel menu del desktop, con nome e icona.
 4. Si avvia con un clic, come un programma nativo.
-5. Se va in crash, GUIBox64 spiega in parole semplici cosa è successo e propone un rimedio.
+5. Se va in crash, ARMistizio spiega in parole semplici cosa è successo e propone un rimedio.
 
 ## 3. Requisiti funzionali
 
@@ -39,16 +41,24 @@ Priorità: **M** = prima versione, **S** = subito dopo, **F** = futuro.
 
 ### Ricette e correzioni
 - **M** Ricette in file di testo: aggiungerne una non richiede di modificare l'app.
-- **M** Ricette per famiglia: Generica, Chromium, Electron.
+- **M** Ricetta generale, ricette con "tag" condivise da più programmi (GTK 3, Qt 6, Chromium, Electron...) e ricette per singolo programma. I tag sono assegnati da soli in base alle librerie usate.
+- **M** Ogni correzione riporta sintomo, causa e soluzione, per sapere quando si può togliere.
 - **M** Correzioni riutilizzabili fra più ricette (variabili di box64, argomenti, librerie da precaricare, librerie da nascondere).
 - **M** Prima correzione disponibile: libreria di compatibilità per Chromium (vedi `memory.md`).
 - **S** Impostazioni avanzate modificabili per singolo programma, con ritorno ai valori della ricetta.
 - **S** Ricette per programmi specifici e per altre famiglie (Unity, Qt, Java...).
 - **F** Aggiornamento e condivisione delle ricette.
 
+### Ambiente x86 e catalogo
+- **M** Ambiente x86 in una cartella separata dal sistema (come un "prefix" di Wine), con librerie condivise fra i programmi e dati separati.
+- **M** Cercare e installare per nome i programmi dei repository ufficiali Arch x86-64, tramite il pacman ARM con configurazione e database propri. Nessun repository mantenuto da noi.
+- **M** Installare solo le dipendenze necessarie, con verifica della firma.
+- **M** Far trovare ai programmi i file che cercano in `/usr`, senza root né namespace.
+- **S** Aggiornare i programmi installati dal catalogo.
+
 ### Librerie x86 mancanti
 - **M** Elencare le librerie che mancano, distinguendo quelle già fornite da box64.
-- **S** Scaricarle dai pacchetti ufficiali x86-64 di Arch Linux, con verifica della firma o del checksum, in una cartella separata dal sistema.
+- **M** Scaricarle dai pacchetti ufficiali x86-64 di Arch Linux nell'ambiente x86.
 
 ### Diagnosi
 - **M** Log per programma, senza i messaggi innocui più ripetitivi (sempre consultabile per intero).
@@ -66,7 +76,7 @@ Priorità: **M** = prima versione, **S** = subito dopo, **F** = futuro.
 - **Solo fonti ufficiali:** repository della distribuzione e sorgenti o pacchetti degli autori. Versioni fissate e checksum verificati.
 - **Nessun root** e nessuna funzione che Android nega: namespace, `binfmt_misc`, FUSE, systemd.
 - **Interfaccia** nativa ARM, coerente con Plasma, usabile con le dita, in italiano e inglese.
-- **Leggera:** la RAM del tablet è condivisa con Android; GUIBox64 non deve restare attiva dopo l'avvio di un programma, se non serve.
+- **Leggera:** la RAM del tablet è condivisa con Android; ARMistizio non deve restare attiva dopo l'avvio di un programma, se non serve.
 - **Onesta:** non promettere compatibilità; indicare per ogni ricetta con quale versione e dispositivo è stata provata.
 - **Sicurezza:** i programmi importati girano con i permessi dell'utente e **senza isolamento**. L'app deve dirlo. Le ricette sono dati, non script arbitrari.
 
@@ -81,7 +91,7 @@ Priorità: **M** = prima versione, **S** = subito dopo, **F** = futuro.
 
 - [ ] Vivaldi x86-64 si importa da cartella e da `.deb`, si avvia dal menu e apre una pagina web.
 - [ ] Un'app Electron x86-64 si importa e si avvia.
-- [ ] Un programma semplice non Chromium si importa e si avvia.
+- [ ] Geany (GTK) e KDiff3 (Qt) x86-64 si installano dal catalogo e si avviano.
 - [ ] Un'AppImage si importa senza FUSE.
 - [ ] Un file ARM64, uno Windows e uno danneggiato vengono rifiutati con un messaggio comprensibile.
 - [ ] Un crash provocato produce un log e un messaggio leggibile.
@@ -92,10 +102,11 @@ Priorità: **M** = prima versione, **S** = subito dopo, **F** = futuro.
 
 | Tema | Proposta | Stato |
 |---|---|---|
-| Nome | GUIBox64 | provvisorio |
-| Tecnologia | Python + PySide6 + Kirigami | da confermare |
+| Nome | ARMistizio (prima GUIBox64) | deciso il 26/12/2026 |
+| Linguaggio | Python | deciso il 26/12/2026 |
+| Interfaccia | PySide6 + Kirigami | da confermare |
 | Formato delle ricette | TOML (lettura inclusa in Python) | da confermare |
-| Cartella dei dati | `~/.local/share/guibox64/` | da confermare |
+| Cartella dei dati | `~/.local/share/armistizio/` | da confermare |
 | Distribuzione | casella in ArchDroid, insieme a box64 | da confermare |
-| Licenza | GPL-3.0-or-later, come ArchDroid | da confermare |
-| Programmi di prova oltre a Vivaldi | da scegliere | aperta |
+| Licenza | GPL-3.0-or-later, come ArchDroid | deciso il 26/12/2026 |
+| Programmi di prova oltre a Vivaldi | Geany, SuperTuxKart (dopo); KDiff3 al posto di Meld, che è in Python | Geany e SuperTuxKart scelti dall'operatore; KDiff3 da confermare; app Electron e AppImage da scegliere |

@@ -1,0 +1,5 @@
+# The generic recipe and the gtk3 tag are enough.
+[tested]
+version = "2.1-2"
+device = "HONOR ROD2-W09, Arch Linux ARM under PRoot, box64 0.4.4"
+result = "editing, saving, menus and dialogs work (X11); shortcuts, plugins and printing not tried"

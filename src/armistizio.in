@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+import os
+import sys
+
+# Set by install.sh; None in a build or source tree.
+APP_DIR = None
+
+sys.dont_write_bytecode = True  # no files outside the install manifest
+app = APP_DIR or os.path.join(
+    os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "share", "armistizio", "app")
+sys.path.insert(0, os.path.join(app, "python"))
+
+from armistizio.cli import main  # noqa: E402
+
+sys.exit(main(app))

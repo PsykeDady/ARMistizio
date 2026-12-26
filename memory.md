@@ -1,6 +1,6 @@
-# memory.md — GUIBox64 (AI operational memory)
+# memory.md — ARMistizio (AI operational memory)
 
-State 2026-12-22: design only, no code. Scope and acceptance: `requirements.md`. Rules: `AGENTS.md`.
+State 2026-12-26: installer and CLI (`search install run list update remove doctor`) work, tested with Geany only. GUI, import of files, `stop` not started. Formerly named GUIBox64. Scope and acceptance: `requirements.md`. Rules: `AGENTS.md`.
 Tags: [V] verified on the tablet, [P] proposal, [U] unverified.
 
 ## Goal
@@ -11,12 +11,24 @@ GUI to import and run x86-64 **Linux** programs on ARM64 through box64, with per
 - `diagnostics/box64-chromium-shim.c`: source of the Chromium fix (below). To be moved/copied here when code starts.
 - `app/src/main/assets/guest/archdroid-env.sh`: session env (sandbox off for native browsers/Electron).
 - `scripts/app-doctor.sh`: run commands in the guest over ADB (debug APK).
-- Optional programs in the app: `ArchRuntime.EXTRAS` + `ID-setup.sh`: likely delivery path for GUIBox64 [P].
+- Optional programs in the app: `ArchRuntime.EXTRAS` + `ID-setup.sh`: likely delivery path for ARMistizio [P].
 
 ## Test device
 HONOR ROD2-W09, Snapdragon 8s Gen 3 (SM8635), Adreno 735, ~11 GiB RAM shared with Android 16, 4K pages, kernel 6.1. Arch Linux ARM + Plasma 6.8 (Wayland) under PRoot, no root.
 
+## Code map
+- `install.sh`: adapted from `../AQtRunCat/install.sh` (keep its guarantees: build before touching anything, manifest, never delete user data, SIGTERM only to own exact processes, no package installs). Options: `--local --prefix= --no-build --build-dir= -U --dry-run`. Left out: autostart, plasmoid, D-Bus; menu entry/icon to add with the GUI (AQtRunCat has the Exec rewriting).
+- `tools/build.py`: decides what is installed (`OUT/root/{bin,share}`), compiles the fixes, freshness by source digest.
+- `src/armistizio.in`: entry script; install.sh writes `APP_DIR` in it. Version in `src/armistizio/__init__.py`.
+- `src/armistizio/environment.py`: x86 environment `~/.local/share/armistizio/x86/` (root, db, cache, state.json). pacman only lists/resolves; own download, gpgv + revoked list, bsdtar into a stage folder, move with path checks. `apply(wanted)` = make the environment exactly that package set; installing a program re-resolves ALL programs together (no mixed library ages).
+- `src/armistizio/programs.py`: recipe merge, main executable/desktop detection, menu entry, env, run, log. HOME stays the user's; XDG_*_HOME point to `programs/NAME/`. `elf.py`: NEEDED reader. `cli.py`: commands, English messages (Italian: to do with the GUI).
+- Recipes (operator's decision: name "ricette", tags shared by several programs): `recipes/default.toml` → `recipes/tags/TAG.toml` (automatic when the program uses a library in `[match]`, or named in `tags = []` of the program's recipe) → `recipes/programs/NAME.toml` (`packages`, `args`, `env`, `preload`, `[tested]`). Lists add up, later env wins. Put a correction at the widest level where it is true; each needs a `[[fix]]` with symptom/cause/solution. Tags so far: gtk3 (tried), qt6 (NOT tried). To do: chromium/electron tags, personal recipes in the user's folder.
+- `tests/test_core.py`: offline, makes a signed repo; ~30 s.
+- Program files: `share/armistizio/app/`. User data: rest of `~/.local/share/armistizio/`, never touched by install.sh.
+- `fixes/`: compatibility sources (see Geany case). `tests/test_install.sh [options|cycle|running|system]`: 4 parallel groups, ~12 s, temp dirs only.
+
 ## Platform constraints
+- PRoot fakes UIDs: `id -u`=1001 but `/proc/PID/status` shows the Android app UID for everyone. Compare /proc with /proc [V]. `/usr/local` is writable by the session user: no sudo needed there [V].
 - No binfmt_misc: x86 ELF cannot be executed directly; always `box64 PROGRAM`. box64 carries itself over to x86 child processes [V, Chromium children].
 - No namespaces → Chromium/Electron need `--no-sandbox`; no bwrap, Flatpak, Snap. No FUSE → AppImage must be extracted, not mounted (`squashfs-tools` in ALARM extra) [U].
 - No systemd. PRoot (ptrace) makes syscalls slow.
@@ -42,12 +54,36 @@ Command: `BOX64_NOBANNER=1 BOX64_MALLOC_HACK=2 BOX64_LD_PRELOAD=$PWD/libdup.so b
 - Not covered by the shim: other allocating functions Vivaldi imports (`realpath`, `getcwd`, `open_memstream`).
 - `BOX64_MALLOC_HACK=2` was set in the working run; whether it is needed with the shim is [U].
 - Generality to other Chromium/Electron programs [U].
-- Shim is x86-64 code: built on the PC with `gcc -shared -fPIC -O2 -fno-builtin -U_FORTIFY_SOURCE`. On ARM, clang+lld could target x86-64 [U]; else ship it prebuilt from our own source.
+- Shim is x86-64 code: built on the PC with `gcc -shared -fPIC -O2 -fno-builtin -U_FORTIFY_SOURCE`. On ARM, clang+lld targets x86-64 [V with `fixes/`; not yet with this shim].
 
 Harmless log lines: `CPUID command 80000021 unsupported`, `Failed to initialize a udev monitor`, `drmGetDevices2() has not found any devices`, `inotify/max_user_watches`, missing `SEC_PKCS12Decoder*` symbols (PKCS12 import may fail).
 Crash markers: SIGSEGV, SIGILL, SIGTRAP / "Trace/breakpoint", rc 132/133/139.
 
 Test runs over ADB: run as the session user (`runuser -u USER`) with the session's `XDG_RUNTIME_DIR`, `WAYLAND_DISPLAY`, `DBUS_SESSION_BUS_ADDRESS`; another uid is refused by D-Bus.
+
+## Case study: Geany 2.1-2 x86-64 from Arch repos [V 2026-12-26]
+Tested on the tablet, 30 s runs. X11: window with `prova.c` open at ~6 s, no crash. Wayland: alive 30 s, window not seen by any check. Also OK on X11: typing, saving, menus, View options, open/preferences/find dialogs, close. Not tested: keyboard shortcuts, plugins, printing, long use.
+- ARM pacman reads x86-64 repos: own config (`Architecture = x86_64`, own RootDir/DBPath/CacheDir/GPGDir, `Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch`). `fakeroot pacman --config F -Sy`, then `-Sp --print-format` (no root). Packages extracted with bsdtar, never `-S` (no scriptlets/hooks).
+- Signatures: `gpgv` with `/usr/share/pacman/keyrings/archlinux.gpg` after `gpg --dearmor` (file is armored). Revoked list checked by our code; owner-trust list is not (keyring content is trusted).
+- Full closure 161 pkgs/172 MiB; used 128 (89 MB download, 428 MB extracted). Skipped: glibc, mesa, llvm-libs, icon themes, base tools...
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `Global Symbol ... not found`, SIGSEGV RIP=nil, with only 3 x86 pkgs | box64 GTK3/GLib wrappers incomplete (14 symbols, e.g. `g_tree_search`) | x86 GTK stack + `BOX64_PREFER_EMULATED=1` (glibc, X11, GL stay native) |
+| same, `free_sized`/`free_aligned_sized` | x86 GLib 2.90 uses C23 functions unknown to box64 0.4.4 | `fixes/box64fix.c` preload |
+| `/usr/share/geany/geany.glade` missing | hardcoded /usr paths | `fixes/redirect.c` preload: missing /usr path → `$ARMISTIZIO_ROOT/usr/...` (reads; not exec, dlopen, realpath) |
+| abort in `ensure_surface_for_gicon` | gdk-pixbuf uses glycin, which runs loaders in bwrap (no namespaces) | `fixes/bwrap` first in the program's PATH: runs the native ARM loader directly. Removes the image-decoder sandbox |
+
+- Shims build ON the tablet: `clang --target=x86_64-linux-gnu -shared -fPIC -O2 -ffreestanding -fno-builtin -fno-stack-protector -nostdlib -fuse-ld=lld`. No x86 toolchain or PC needed.
+- Preload several libs: `BOX64_LD_PRELOAD=a.so:b.so`. Other env used: `GTK_PATH`, `GIO_MODULE_DIR` → x86 dirs, `GTK_IM_MODULE_FILE=/dev/null`, `GTK_USE_PORTAL=0`.
+- Harmless: `__memset_explicit_chk not found` (gnutls), `Failed to load module "...-gtk-module"`.
+- Geany may hang, segfault or corrupt memory on SIGTERM: use `timeout -k`; to judge crashes stop it with SIGKILL or WM_DELETE_WINDOW.
+- box64 0.4.4 bugs behind the crashes (both also in its main branch, 2026-12-26; not reported upstream yet), fixed by `fixes/box64fix.c` [V]: (1) `__cxa_thread_atexit_impl` appends to a list shared by all threads without lock (`src/tools/cleanup.c`), glycin threads corrupt the heap: `free(): invalid next size`; (2, `fixes/gtk3fix.c`) `my__XDeqAsyncHandler` wraps its Display argument as a callback: SIGSEGV when GTK 3 menus are used. Before: crash within 1-9 menus, 3/3; after: 126 menus, 0 crashes.
+- "Missing library" is rarely the cause of a crash: rerun with `BOX64_SHOWSEGV=1 BOX64_SHOWBT=1`, read `EmulatedBT`, then box64's wrapper source.
+- GUI tests without touching the session: rootful `Xwayland :7N -geometry 1000x700` + XTest and XGetImage through ctypes. There Ctrl/Shift/Alt are not seen, by native programs either: use mouse and menus.
+- Translations: native libc opens .mo files, so `fixes/redirect.c` also redirects `bindtextdomain`.
+- Wayland verified with `WAYLAND_DEBUG=client` (`wl_surface.enter`).
+- KDiff3 closure: 233 packages, 245 MiB before skipping; not tried.
 
 ## Design [P]
 - Python + PySide6 + Kirigami; in ALARM repos 2026-12-22: pyside6 6.12.1, kirigami 6.33, squashfs-tools, libarchive, patchelf, python-pyelftools, clang, lld 23.1.
@@ -59,4 +95,4 @@ Test runs over ADB: run as the session user (`runuser -u USER`) with the session
 
 ## Next steps
 1. Operator confirms the open decisions in `requirements.md` §7 and picks 2-3 test programs.
-2. CLI core with Vivaldi as first case; then GUI; then delivery through ArchDroid.
+2. Second program (KDiff3, Qt); then import of files (Vivaldi); then GUI; then delivery through ArchDroid.

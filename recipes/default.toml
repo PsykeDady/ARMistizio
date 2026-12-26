@@ -1,0 +1,40 @@
+# Applied to every program. Then the recipes of its tags (tags/), given by the
+# libraries it uses, then its own (programs/). Later values win; lists add up.
+# {root} = x86 environment, {fixes} = ARMistizio's compatibility files.
+
+# Never taken from the x86 repositories: the ARM system provides them (box64
+# passes glibc, X11 and OpenGL/Vulkan calls to the native libraries), or x86
+# programs do not need them.
+skip_packages = [
+    "glibc", "linux-api-headers", "filesystem", "tzdata", "iana-etc", "mesa", "llvm-libs",
+    "spirv-tools", "lm_sensors", "bash", "coreutils", "findutils", "grep", "sed", "gawk",
+    "systemd", "pam", "pambase", "audit", "bubblewrap", "shared-mime-info", "xkeyboard-config",
+    "xorgproto", "xcb-proto", "xorg-xprop", "ca-certificates", "ca-certificates-utils",
+    "ca-certificates-mozilla", "gtest", "iso-codes", "adwaita-fonts", "adwaita-cursors",
+    "adwaita-icon-theme", "adwaita-icon-theme-legacy", "hicolor-icon-theme", "default-cursors",
+    "desktop-file-utils",
+]
+
+# x86 libraries loaded before the program (from fixes/).
+preload = ["libbox64fix.so", "libredirect.so"]
+
+[env]
+GIO_MODULE_DIR = "{root}/usr/lib/gio/modules"
+BOX64_PREFER_EMULATED = "1"
+BOX64_LD_LIBRARY_PATH = "{root}/usr/lib:{root}/usr/lib/libproxy"
+
+# Why each correction is there: to know when it can be removed.
+[[fix]]
+symptom = "crash at start: free_sized not found"
+cause = "box64 0.4.4 does not know these C23 functions"
+solution = "libbox64fix.so"
+
+[[fix]]
+symptom = "rare crash: free(): invalid next size"
+cause = "box64 0.4.4 keeps the thread cleanup list without a lock"
+solution = "libbox64fix.so"
+
+[[fix]]
+symptom = "the program does not find its files or translations in /usr"
+cause = "x86 programs are installed in a folder of the user"
+solution = "libredirect.so"
