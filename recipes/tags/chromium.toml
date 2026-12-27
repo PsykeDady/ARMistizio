@@ -1,0 +1,33 @@
+# Browsers based on Chromium.
+preload = ["libchromiumfix.so"]
+args = [
+    "--no-sandbox", "--no-first-run", "--ozone-platform=wayland",
+    # The GPU through Vulkan. If it does not work, Chromium goes back to the CPU.
+    "--ignore-gpu-blocklist", "--use-gl=angle", "--use-angle=vulkan",
+]
+
+[match]
+files = ["*/chrome_crashpad_handler"]
+
+[env]
+BOX64_MALLOC_HACK = "2"
+
+[[fix]]
+symptom = "crash (SIGTRAP) one second after start"
+cause = "Chromium's free refuses memory allocated by the native libc through box64"
+solution = "libchromiumfix.so"
+
+[[fix]]
+symptom = "the browser does not start: no usable sandbox"
+cause = "Android without root has no namespaces"
+solution = "--no-sandbox: web pages are less isolated from your files than usual"
+
+[[fix]]
+symptom = "GPU process exits at once: pcilib: Cannot open /proc/bus/pci/devices"
+cause = "libpci ends the process when there is no PCI bus, as on Android"
+solution = "libchromiumfix.so hides libpci"
+
+[[fix]]
+symptom = "GPU process crashes in vkGetInstanceProcAddr"
+cause = "box64 0.4.4 reads a null pointer for Vulkan functions it does not know"
+solution = "libchromiumfix.so reports those functions as not available"

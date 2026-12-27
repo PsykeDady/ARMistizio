@@ -242,7 +242,7 @@ class Core(unittest.TestCase):
     def test_not_programs(self):
         self.packages["script"] = ("1-1", {"usr/bin/script": "#!/bin/sh\n"}, [])
         self.publish()
-        for name, text in (("share", "no program"), ("script", "is a script"), ("nothing", "not found")):
+        for name, text in (("share", "no program"), ("script", "is a script for sh"), ("nothing", "not found")):
             with self.subTest(name), self.assertRaisesRegex(Error, text):
                 self.do("install", name=name)
             self.assertEqual(self.env().state["packages"], {})

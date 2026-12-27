@@ -12,7 +12,8 @@ skip_packages = [
     "xorgproto", "xcb-proto", "xorg-xprop", "ca-certificates", "ca-certificates-utils",
     "ca-certificates-mozilla", "gtest", "iso-codes", "adwaita-fonts", "adwaita-cursors",
     "adwaita-icon-theme", "adwaita-icon-theme-legacy", "hicolor-icon-theme", "default-cursors",
-    "desktop-file-utils",
+    "desktop-file-utils", "cryptsetup", "device-mapper", "dbus-broker", "dbus-broker-units",
+    "dbus-units", "kbd", "kmod", "alsa-topology-conf", "alsa-ucm-conf",
 ]
 
 # x86 libraries loaded before the program (from fixes/).
@@ -21,6 +22,8 @@ preload = ["libbox64fix.so", "libredirect.so"]
 [env]
 GIO_MODULE_DIR = "{root}/usr/lib/gio/modules"
 BOX64_PREFER_EMULATED = "1"
+BOX64_AVX = "1"
+BOX64_DYNACACHE = "0"
 BOX64_LD_LIBRARY_PATH = "{root}/usr/lib:{root}/usr/lib/libproxy"
 
 # Why each correction is there: to know when it can be removed.
@@ -38,3 +41,13 @@ solution = "libbox64fix.so"
 symptom = "the program does not find its files or translations in /usr"
 cause = "x86 programs are installed in a folder of the user"
 solution = "libredirect.so"
+
+[[fix]]
+symptom = "wrong results without errors: Vivaldi wrote PNG images with a bad checksum"
+cause = "box64 0.4.4 computes something wrong with AVX2 instructions"
+solution = "BOX64_AVX=1: programs see AVX but not AVX2"
+
+[[fix]]
+symptom = "rare crash at start, in box64's my_mmap64 (MmaplistName)"
+cause = "box64 0.4.4 records mapped files for its cache with data shared by threads without a lock"
+solution = "BOX64_DYNACACHE=0"

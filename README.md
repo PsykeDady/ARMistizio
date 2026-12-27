@@ -3,11 +3,13 @@
 Esegue programmi **Linux x86-64** su computer e tablet **ARM64**, tramite un
 *runner*: per ora [box64](https://github.com/ptitSeb/box64).
 
-**Stato: in sviluppo (0.3.0).** C'è il comando da terminale; l'interfaccia
+**Stato: in sviluppo (0.4.0).** C'è il comando da terminale; l'interfaccia
 grafica non c'è ancora: vedi [requirements.md](requirements.md). Programmi
-provati finora: solo Geany.
+provati finora: Geany, KDiff3, Meld e Vivaldi.
 
 > I programmi x86 girano con i permessi dell'utente e **senza isolamento**.
+> Vivaldi parte senza la sua sandbox, che su Android senza root non può
+> funzionare: le pagine web sono meno isolate dai tuoi file.
 
 ## Uso
 

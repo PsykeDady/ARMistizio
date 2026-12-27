@@ -13,7 +13,7 @@ PROGRAMS = {
     "bsdtar": ("extracts packages", "libarchive"),
 }
 KEYRING = "/usr/share/pacman/keyrings/archlinux.gpg"
-FIXES = ("libbox64fix.so", "libredirect.so", "libgtk3fix.so", "bwrap")
+FIXES = ("libbox64fix.so", "libredirect.so", "libgtk3fix.so", "libchromiumfix.so", "bwrap")
 
 
 def doctor(app_dir, machine, which, is_file):

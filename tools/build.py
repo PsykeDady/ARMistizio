@@ -18,7 +18,7 @@ SOURCE = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 CLANG = ["clang", "--target=x86_64-linux-gnu", "-shared", "-fPIC", "-O2", "-Wall", "-Werror",
          "-ffreestanding", "-fno-builtin", "-fno-stack-protector", "-nostdlib", "-fuse-ld=lld"]
 LIBRARIES = {"libbox64fix.so": "box64fix.c", "libredirect.so": "redirect.c",
-             "libgtk3fix.so": "gtk3fix.c"}
+             "libgtk3fix.so": "gtk3fix.c", "libchromiumfix.so": "chromiumfix.c"}
 
 
 def inputs():

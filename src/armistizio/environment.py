@@ -23,10 +23,12 @@ MIRROR = "https://geo.mirror.pkgbuild.com"
 KEYRING = "/usr/share/pacman/keyrings/archlinux.gpg"
 REVOKED = "/usr/share/pacman/keyrings/archlinux-revoked"
 LISTS_MAX_AGE = 24 * 3600
-# Only useful for compiling or reading documentation.
+# Only useful for compiling or reading documentation. The Breeze icons are tens
+# of thousands of small files: programs use those of the ARM system, or the
+# copy inside the KDE library.
 UNUSED = ("usr/include/", "usr/share/man/", "usr/share/info/", "usr/share/gtk-doc/",
           "usr/share/gir-1.0/", "usr/share/vala/", "usr/lib/pkgconfig/", "usr/share/pkgconfig/",
-          "usr/lib/cmake/")
+          "usr/lib/cmake/", "usr/share/icons/breeze/", "usr/share/icons/breeze-dark/")
 
 
 class Error(Exception):
@@ -238,7 +240,8 @@ Server = {self.mirror}/$repo/os/$arch
         """Extract in an own folder: bsdtar refuses paths and links that leave it."""
         stage = os.path.join(self.base, "stage", package.name)
         os.makedirs(stage)
-        result = subprocess.run(["bsdtar", "-xf", os.path.join(self.cache, package.file), "-C", stage],
+        excluded = [f"--exclude=^{path.rstrip('/')}" for path in UNUSED]
+        result = subprocess.run(["bsdtar", "-xf", os.path.join(self.cache, package.file), "-C", stage, *excluded],
                                 capture_output=True, text=True, check=False)
         if result.returncode:
             raise Error(f"cannot extract {package.file}:\n{result.stderr.strip()}")
@@ -254,7 +257,7 @@ Server = {self.mirror}/$repo/os/$arch
                 relative = os.path.relpath(os.path.join(folder, name), stage)
                 if "/" not in relative and name.startswith("."):
                     continue  # package metadata and install script
-                if relative.startswith(UNUSED) or relative.endswith(".a"):
+                if relative.endswith(".a"):
                     continue
                 files.append(relative)
         return package, stage, files

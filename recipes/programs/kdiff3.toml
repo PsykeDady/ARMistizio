@@ -1,0 +1,5 @@
+# The generic recipe and the qt6 tag are enough.
+[tested]
+version = "1.12.6-1"
+device = "HONOR ROD2-W09, Arch Linux ARM under PRoot, box64 0.4.4"
+result = "comparing two files, menus and closing work (X11), the window also opens on Wayland; merging, saving, folders and printing not tried"

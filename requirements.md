@@ -1,6 +1,6 @@
 # ARMistizio — Requisiti
 
-Stato: **progettazione e prove**, comando da terminale funzionante con Geany, interfaccia grafica non iniziata (26/12/2026).
+Stato: **progettazione e prove**, comando da terminale funzionante con Geany, KDiff3, Meld e Vivaldi, interfaccia grafica non iniziata (26/12/2026).
 
 **Runner:** programma che avvia il software x86. Per ora solo box64.
 
@@ -91,7 +91,7 @@ Priorità: **M** = prima versione, **S** = subito dopo, **F** = futuro.
 
 - [ ] Vivaldi x86-64 si importa da cartella e da `.deb`, si avvia dal menu e apre una pagina web.
 - [ ] Un'app Electron x86-64 si importa e si avvia.
-- [ ] Geany (GTK) e KDiff3 (Qt) x86-64 si installano dal catalogo e si avviano.
+- [x] Geany (GTK) e KDiff3 (Qt) x86-64 si installano dal catalogo e si avviano.
 - [ ] Un'AppImage si importa senza FUSE.
 - [ ] Un file ARM64, uno Windows e uno danneggiato vengono rifiutati con un messaggio comprensibile.
 - [ ] Un crash provocato produce un log e un messaggio leggibile.
@@ -109,4 +109,4 @@ Priorità: **M** = prima versione, **S** = subito dopo, **F** = futuro.
 | Cartella dei dati | `~/.local/share/armistizio/` | da confermare |
 | Distribuzione | casella in ArchDroid, insieme a box64 | da confermare |
 | Licenza | GPL-3.0-or-later, come ArchDroid | deciso il 26/12/2026 |
-| Programmi di prova oltre a Vivaldi | Geany, SuperTuxKart (dopo); KDiff3 al posto di Meld, che è in Python | Geany e SuperTuxKart scelti dall'operatore; KDiff3 da confermare; app Electron e AppImage da scegliere |
+| Programmi di prova oltre a Vivaldi | Geany, KDiff3, Meld; SuperTuxKart (dopo) | Geany e SuperTuxKart e gli altri scelti dall'operatore; app Electron e AppImage da scegliere |

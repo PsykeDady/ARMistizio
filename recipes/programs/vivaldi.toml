@@ -1,0 +1,7 @@
+# /usr/bin/vivaldi-stable is a shell script that only starts this.
+executable = "opt/vivaldi/vivaldi-bin"
+
+[tested]
+version = "8.3.4191.64-1"
+device = "HONOR ROD2-W09, Arch Linux ARM under PRoot, box64 0.4.4"
+result = "web pages, Web Audio, asking for the file dialog and closing work (Wayland); about 30 seconds to the first page; WebGL uses the GPU; 1080p video plays but drops over half of the frames; downloads, accounts and long use not tried"

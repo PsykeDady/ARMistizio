@@ -2,6 +2,7 @@
 """Installed programs: recipe, menu entry, start and removal."""
 
 import configparser
+import fnmatch
 import os
 import re
 import shutil
@@ -23,9 +24,9 @@ def xdg(variable, fallback):
     return value if value.startswith("/") else os.path.expanduser(fallback)
 
 
-def load_recipe(app_dir, name=None, libraries=()):
+def load_recipe(app_dir, name=None, libraries=(), files=()):
     """The generic recipe, completed by those of the tags that match the
-    libraries of the program, or that its own recipe names, and by its own."""
+    libraries or the files of the program, or that its own recipe names, and by its own."""
     folder_ = os.path.join(app_dir, "recipes")
 
     def read(*path):
@@ -44,8 +45,10 @@ def load_recipe(app_dir, name=None, libraries=()):
             tag, extension = os.path.splitext(file)
             if extension == ".toml":
                 data = read("tags", file)
-                wanted = data.get("match", {}).get("libraries", [])
-                if tag in own.get("tags", []) or set(wanted) & set(libraries):
+                match = data.get("match", {})
+                if (tag in own.get("tags", [])
+                        or any(fnmatch.filter(libraries, pattern) for pattern in match.get("libraries", []))
+                        or any(fnmatch.filter(files, pattern) for pattern in match.get("files", []))):
                     tags[tag] = data
     recipe = {"skip_packages": [], "packages": [], "preload": [], "args": [], "env": {}, "fix": []}
     for data in (read("default.toml"), *tags.values(), own):
@@ -56,6 +59,7 @@ def load_recipe(app_dir, name=None, libraries=()):
                 value.update(data.get(key, {}))
     recipe["tags"] = list(tags)
     recipe["tested"] = own.get("tested")
+    recipe["executable"] = own.get("executable")
     return recipe
 
 
@@ -77,8 +81,9 @@ def read_desktop(path):
         return {}
 
 
-def find_program(env, name):
-    """The executable and the menu entry of a package: {"executable", "desktop"}."""
+def find_program(env, name, executable=None):
+    """The executable (given by the recipe, or looked for) and the menu entry
+    of a package: {"executable", "desktop"}."""
     files = env.state["packages"][name]["files"]
     commands = [f for f in files if re.fullmatch(r"usr/bin/[^/]+", f)]
     desktops = []
@@ -89,6 +94,10 @@ def find_program(env, name):
                 desktops.append((file, entry))
     # The entry named like the package first, then the shortest name.
     desktops.sort(key=lambda d: (name not in os.path.basename(d[0]).lower(), len(d[0])))
+    if executable:
+        if executable not in files:
+            raise Error(f"{name} does not contain {executable}: its recipe is for another version")
+        return {"executable": executable, "desktop": desktops[0][0] if desktops else None}
     for file, entry in desktops:
         command = "usr/bin/" + os.path.basename(entry["Exec"].split()[0].strip('"'))
         if command in commands:
@@ -103,14 +112,28 @@ def find_program(env, name):
                 + ", ".join(sorted(os.path.basename(c) for c in commands)))
 
 
-def check_executable(path):
+def binary_of(env, executable):
+    """The x86-64 file that box64 has to run: the program, or the interpreter
+    of a script when the environment contains it."""
+    path = os.path.join(env.root, executable)
     machine = elf.machine(path)
     if machine == elf.X86_64:
-        return
+        return executable
     if machine is not None:
         raise Error(f"{path} is not an x86-64 program")
-    raise Error(f"{path} is a script, not an x86-64 program: this is not supported yet. "
-                "Programs written in Python or similar run natively: install the ARM package instead")
+    try:
+        with open(path, "rb") as f:
+            line = f.readline(256).decode(errors="replace")
+    except OSError as e:
+        raise Error(f"cannot read {path}: {e.strerror}") from e
+    words = line[2:].split() if line.startswith("#!") else []
+    if words and os.path.basename(words[0]) == "env":
+        words = words[1:]
+    interpreter = os.path.basename(words[0]) if words else "?"
+    inside = "usr/bin/" + interpreter
+    if elf.machine(os.path.join(env.root, inside)) == elf.X86_64:
+        return inside
+    raise Error(f"{path} is a script for {interpreter}, which is not in the x86 environment: not supported yet")
 
 
 def libraries_of(env, executable):
@@ -126,7 +149,7 @@ def libraries_of(env, executable):
     if runner:
         with open(runner, "rb") as f:
             wrapped = f.read()
-    seen, queue, missing = set(), [os.path.join(env.root, executable)], []
+    seen, queue, missing = set(), [os.path.join(env.root, binary_of(env, executable))], []
     while queue:
         for name in elf.needed(queue.pop()):
             if name in seen or name.startswith("ld-linux"):
@@ -144,7 +167,7 @@ def recipe_of(env, app_dir, name):
     program = env.programs[name]
     # Not recorded by versions before 0.3.
     libraries = program.get("libraries") or libraries_of(env, program["executable"])[0]
-    return load_recipe(app_dir, name, libraries)
+    return load_recipe(app_dir, name, libraries, env.state["packages"][name]["files"])
 
 
 def find_icon(env, name, icon):
@@ -224,8 +247,11 @@ def run(env, app_dir, name, args):
         raise Error(f'{name} is not installed; try "armistizio install {name}"')
     if not shutil.which(RUNNER):
         raise Error(f'{RUNNER} is missing; see "armistizio doctor"')
-    executable = os.path.join(env.root, env.programs[name]["executable"])
-    check_executable(executable)
+    executable = env.programs[name]["executable"]
+    binary = binary_of(env, executable)
+    command = [RUNNER, os.path.join(env.root, binary)]
+    if binary != executable:
+        command.append(os.path.join(env.root, executable))
     recipe = recipe_of(env, app_dir, name)
     own = folder(env, name)
     for part in ("config", "data", "cache", "state"):
@@ -236,7 +262,7 @@ def run(env, app_dir, name, args):
     with open(log, "a", encoding="utf-8") as output:
         output.write(f"\n=== {datetime.now():%Y-%m-%d %H:%M:%S} {name}\n")
         output.flush()
-        process = subprocess.Popen([RUNNER, executable, *recipe["args"], *args],
+        process = subprocess.Popen([*command, *recipe["args"], *args],
                                    env=environment_of(env, app_dir, name, recipe),
                                    stdout=output, stderr=subprocess.STDOUT)
         while True:

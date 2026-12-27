@@ -1,0 +1,9 @@
+# Programs written in Python, run by the x86 Python with its x86 modules.
+[match]
+libraries = ["libpython3.*.so.*"]
+
+[env]
+PYTHONHOME = "{root}/usr"
+PYTHONDONTWRITEBYTECODE = "1"
+PYTHONNOUSERSITE = "1"
+GI_TYPELIB_PATH = "{root}/usr/lib/girepository-1.0"

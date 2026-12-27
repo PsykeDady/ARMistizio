@@ -99,8 +99,8 @@ def install(env, app_dir, args):
         wanted = change(env, app_dir, before | {name}, args.yes, f"Install {name}?")
         env.apply(wanted)
         try:
-            entry = programs.find_program(env, name)
-            programs.check_executable(os.path.join(env.root, entry["executable"]))
+            entry = programs.find_program(env, name, programs.load_recipe(app_dir, name)["executable"])
+            programs.binary_of(env, entry["executable"])
         except Error:
             # Not a program we can start: leave the environment as it was.
             env.apply(resolve(env, app_dir, before))
@@ -144,7 +144,7 @@ def update(env, app_dir, args):
         wanted = change(env, app_dir, set(env.programs), args.yes, "Update?")
         env.apply(wanted)
         for name in env.programs:
-            entry = programs.find_program(env, name)
+            entry = programs.find_program(env, name, programs.load_recipe(app_dir, name)["executable"])
             entry["libraries"] = programs.libraries_of(env, entry["executable"])[0]
             env.programs[name] = entry
             programs.write_menu(env, name, command_path())

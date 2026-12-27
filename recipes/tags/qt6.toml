@@ -1,4 +1,4 @@
-# Programs using Qt 6. NOT TRIED YET with any program.
+# Programs using Qt 6. Tried with KDiff3.
 [match]
 libraries = ["libQt6Core.so.6"]
 

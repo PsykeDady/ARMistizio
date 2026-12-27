@@ -1,0 +1,6 @@
+tags = ["gtk3"]  # loaded by Python, not visible in the program
+
+[tested]
+version = "3.24.1-1"
+device = "HONOR ROD2-W09, Arch Linux ARM under PRoot, box64 0.4.4"
+result = "comparing two files, editing, saving, menus and closing work (X11); slow start, about 20 seconds; folders and version control not tried"
