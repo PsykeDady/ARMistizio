@@ -13,9 +13,9 @@ finora: Geany, KDiff3, Meld, Vivaldi e ArtCraft Launcher.
 
 ## Uso
 
-Apri **ARMistizio** dal menu e trascina nella finestra un programma per PC
-(`.deb`, AppImage, archivio `.tar`/`.zip` o cartella), oppure cercalo nei
-repository. Gli script di installazione contenuti nei file non vengono eseguiti.
+Apri **ARMistizio** dal menu. In **Installa un programma** trascina un programma
+per PC (`.deb`, AppImage, archivio `.tar`/`.zip` o cartella), scrivi il suo
+percorso o cercalo nei repository; in **Installati** lo avvii e lo gestisci. Gli script di installazione contenuti nei file non vengono eseguiti.
 
 Le stesse cose da terminale:
 

@@ -36,6 +36,7 @@ class Backend(QObject):
     confirmRequested = Signal(str, str)         # question, details
     choiceRequested = Signal(str, list)         # question, options
     finished = Signal(bool, str)                # success, text
+    installed = Signal()
     message = Signal(str, str)                  # title, text
     forceRequested = Signal(str, str)           # program, question
 
@@ -201,6 +202,25 @@ class Backend(QObject):
         else:
             self.message.emit(_("Import"), _("Only local files can be imported."))
 
+    @Slot(list)
+    def importDropped(self, lists):
+        """The first file of a drop. Qt asks the desktop portal for the files
+        dragged from KDE programs; without FUSE (Android) the portal fails and
+        Qt gives an empty list, but the same names are in other formats too."""
+        for line in "\n".join(lists).replace("\0", "").splitlines():
+            url = QUrl(line.strip())
+            if url.isLocalFile():
+                self.importUrl(url)
+                return
+        self.message.emit(_("Import"), _("The dropped file could not be read: use its path or \"Choose file\"."))
+
+    @Slot(str)
+    def importPath(self, text):
+        """A path as people write or paste it: with ~, quotes or file://."""
+        text = text.strip().strip("'\"")
+        url = QUrl(text)
+        self.importUrl(url if url.scheme() == "file" else QUrl.fromLocalFile(os.path.abspath(os.path.expanduser(text))))
+
     @Slot(str)
     def remove(self, name):
         self.execute(_("Remove") + " " + name, "remove", name)
@@ -277,6 +297,8 @@ class Backend(QObject):
             self.show_results(output)
             return
         self.reload()
+        if code == 0 and kind in ("import", "install"):
+            self.installed.emit()
         if not declined:
             self.finished.emit(code == 0, output)
 

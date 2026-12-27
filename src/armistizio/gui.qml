@@ -17,6 +17,14 @@ Kirigami.ApplicationWindow {
     minimumWidth: Kirigami.Units.gridUnit * 18
     minimumHeight: Kirigami.Units.gridUnit * 18
 
+    property int section: 0  // 0: installed programs, 1: install a program
+    function show(section_) {
+        if (section_ === section)
+            return
+        section = section_
+        pageStack.replace(section === 0 ? programsPage : installPage)
+    }
+
     pageStack.initialPage: programsPage
     pageStack.globalToolBar.style: Kirigami.ApplicationHeaderStyle.ToolBar
 
@@ -43,6 +51,7 @@ Kirigami.ApplicationWindow {
         function onFinished(success, text) {
             textDialog.show(root.t(success ? "Done" : "Something went wrong"), text, false)
         }
+        function onInstalled() { root.show(0) }
         function onMessage(title, text) { textDialog.show(title, text, false) }
     }
 
@@ -149,29 +158,50 @@ Kirigami.ApplicationWindow {
 
     // --- operation in progress ------------------------------------------------
 
-    footer: QQC2.ToolBar {
-        visible: root.backend.busy
-        contentItem: RowLayout {
-            spacing: Kirigami.Units.largeSpacing
-            ColumnLayout {
-                Layout.fillWidth: true
-                QQC2.Label {
+    footer: ColumnLayout {
+        spacing: 0
+        QQC2.ToolBar {
+            Layout.fillWidth: true
+            visible: root.backend.busy
+            contentItem: RowLayout {
+                spacing: Kirigami.Units.largeSpacing
+                ColumnLayout {
                     Layout.fillWidth: true
-                    text: root.backend.work + " — " + root.backend.status
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        text: root.backend.work + " — " + root.backend.status
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                    }
+                    QQC2.ProgressBar {
+                        Layout.fillWidth: true
+                        indeterminate: root.backend.progress < 0
+                        value: Math.max(0, root.backend.progress)
+                    }
                 }
-                QQC2.ProgressBar {
-                    Layout.fillWidth: true
-                    indeterminate: root.backend.progress < 0
-                    value: Math.max(0, root.backend.progress)
+                QQC2.Button {
+                    text: root.t("Cancel")
+                    icon.name: "dialog-cancel"
+                    onClicked: root.backend.cancel()
                 }
             }
-            QQC2.Button {
-                text: root.t("Cancel")
-                icon.name: "dialog-cancel"
-                onClicked: root.backend.cancel()
-            }
+        }
+        Kirigami.NavigationTabBar {
+            Layout.fillWidth: true
+            actions: [
+                Kirigami.Action {
+                    text: root.t("Installed programs")
+                    icon.name: "view-list-details"
+                    checked: root.section === 0
+                    onTriggered: root.show(0)
+                },
+                Kirigami.Action {
+                    text: root.t("Install a program")
+                    icon.name: "list-add"
+                    checked: root.section === 1
+                    onTriggered: root.show(1)
+                }
+            ]
         }
     }
 
@@ -180,31 +210,12 @@ Kirigami.ApplicationWindow {
     Component {
         id: programsPage
         Kirigami.ScrollablePage {
-            title: root.t("Programs")
+            title: root.t("Installed programs")
             actions: [
-                Kirigami.Action {
-                    text: root.t("Import file")
-                    icon.name: "document-import"
-                    enabled: !root.backend.busy
-                    onTriggered: fileDialog.open()
-                },
-                Kirigami.Action {
-                    text: root.t("Search")
-                    icon.name: "search"
-                    onTriggered: root.pageStack.layers.push(searchPage)
-                },
-                Kirigami.Action {
-                    text: root.t("Import folder")
-                    icon.name: "folder-open"
-                    enabled: !root.backend.busy
-                    displayHint: Kirigami.DisplayHint.AlwaysHide
-                    onTriggered: folderDialog.open()
-                },
                 Kirigami.Action {
                     text: root.t("Update all")
                     icon.name: "update-none"
                     enabled: !root.backend.busy && root.backend.programs.length > 0
-                    displayHint: Kirigami.DisplayHint.AlwaysHide
                     onTriggered: root.backend.update()
                 },
                 Kirigami.Action {
@@ -236,7 +247,11 @@ Kirigami.ApplicationWindow {
                     visible: list.count === 0
                     icon.name: "armistizio"
                     text: root.t("No program yet")
-                    explanation: root.t("Drop here a program for PC (.deb, AppImage, archive or folder), or search in the Arch Linux repositories.")
+                    helpfulAction: Kirigami.Action {
+                        text: root.t("Install a program")
+                        icon.name: "list-add"
+                        onTriggered: root.show(1)
+                    }
                 }
 
                 delegate: QQC2.ItemDelegate {
@@ -314,21 +329,101 @@ Kirigami.ApplicationWindow {
     }
 
     Component {
-        id: searchPage
+        id: installPage
         Kirigami.ScrollablePage {
-            title: root.t("Search")
-            header: QQC2.ToolBar {
-                contentItem: Kirigami.SearchField {
-                    placeholderText: root.t("Name or description, for example: editor")
-                    autoAccept: false
-                    enabled: !root.backend.busy
-                    onAccepted: root.backend.search(text)
-                    Component.onCompleted: forceActiveFocus()
-                }
-            }
+            title: root.t("Install a program")
             ListView {
                 id: found
                 model: root.backend.results
+                header: Item {
+                    width: ListView.view.width
+                    height: sources.implicitHeight + Kirigami.Units.largeSpacing * 2
+
+                    ColumnLayout {
+                        id: sources
+                        anchors { fill: parent; margins: Kirigami.Units.largeSpacing }
+                        spacing: Kirigami.Units.largeSpacing
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: dropContent.implicitHeight + Kirigami.Units.gridUnit * 2
+                            radius: Kirigami.Units.cornerRadius
+                            color: drop.containsDrag ? Kirigami.Theme.highlightColor : Kirigami.Theme.alternateBackgroundColor
+                            border.color: drop.containsDrag ? Kirigami.Theme.highlightColor : Kirigami.Theme.disabledTextColor
+
+                            ColumnLayout {
+                                id: dropContent
+                                anchors.centerIn: parent
+                                width: parent.width - Kirigami.Units.gridUnit * 2
+                                spacing: Kirigami.Units.largeSpacing
+                                Kirigami.Icon {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    implicitWidth: Kirigami.Units.iconSizes.large
+                                    implicitHeight: Kirigami.Units.iconSizes.large
+                                    source: "document-import"
+                                }
+                                Kirigami.Heading {
+                                    Layout.fillWidth: true
+                                    level: 3
+                                    horizontalAlignment: Text.AlignHCenter
+                                    wrapMode: Text.Wrap
+                                    text: root.t("Drop a program for PC here")
+                                }
+                                QQC2.Label {
+                                    Layout.fillWidth: true
+                                    horizontalAlignment: Text.AlignHCenter
+                                    wrapMode: Text.Wrap
+                                    color: Kirigami.Theme.disabledTextColor
+                                    text: root.t(".deb, AppImage, archive (tar, zip) or folder")
+                                }
+                                RowLayout {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    QQC2.Button {
+                                        text: root.t("Choose file")
+                                        icon.name: "document-open"
+                                        enabled: !root.backend.busy
+                                        onClicked: fileDialog.open()
+                                    }
+                                    QQC2.Button {
+                                        text: root.t("Choose folder")
+                                        icon.name: "folder-open"
+                                        enabled: !root.backend.busy
+                                        onClicked: folderDialog.open()
+                                    }
+                                }
+                            }
+                        }
+
+                        Kirigami.Heading { level: 4; text: root.t("Or write its path") }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            QQC2.TextField {
+                                id: pathField
+                                objectName: "pathField"
+                                Layout.fillWidth: true
+                                placeholderText: "~/Scaricati/programma.AppImage"
+                                inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                                onAccepted: if (pathButton.enabled) pathButton.clicked()
+                            }
+                            QQC2.Button {
+                                id: pathButton
+                                text: root.t("Install from path")
+                                icon.name: "install"
+                                enabled: !root.backend.busy && pathField.text.trim() !== ""
+                                onClicked: root.backend.importPath(pathField.text)
+                            }
+                        }
+
+                        Kirigami.Heading { level: 4; text: root.t("Or search in the Arch Linux repositories") }
+                        Kirigami.SearchField {
+                            Layout.fillWidth: true
+                            placeholderText: root.t("Name or description, for example: editor")
+                            autoAccept: false
+                            enabled: !root.backend.busy
+                            onAccepted: root.backend.search(text)
+                        }
+                    }
+                }
                 delegate: QQC2.ItemDelegate {
                     id: result
                     required property var modelData
@@ -371,8 +466,16 @@ Kirigami.ApplicationWindow {
     DropArea {
         id: drop
         anchors.fill: parent
-        keys: ["text/uri-list"]
-        onDropped: event => { if (event.hasUrls) { root.backend.importUrl(event.urls[0]); event.accept() } }
+        keys: ["text/uri-list", "application/x-kde4-urilist"]
+        onDropped: event => {
+            // The list of files may be empty: see importDropped.
+            const lists = Array.from(event.urls, url => String(url))
+            for (const format of ["application/x-kde4-urilist", "text/uri-list", "text/plain"])
+                if (event.formats.includes(format))
+                    lists.push(event.getDataAsString(format))
+            event.accept(Qt.CopyAction)
+            root.backend.importDropped(lists)
+        }
         Rectangle {
             anchors.fill: parent
             visible: drop.containsDrag

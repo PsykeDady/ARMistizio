@@ -10,16 +10,19 @@ import shutil
 import sys
 import tempfile
 import time
+import warnings as python_warnings
 
 REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(REPO, "src"))
+python_warnings.simplefilter("ignore", DeprecationWarning)  # constructors of the drop events
 top = tempfile.mkdtemp(prefix="armistizio-gui-")
 os.environ.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software", LC_ALL="it_IT.UTF-8", LANGUAGE="it",
                   XDG_DATA_HOME=top, XDG_CONFIG_HOME=top + "/config", QT_QUICK_CONTROLS_STYLE="org.kde.desktop",
                   XDG_CURRENT_DESKTOP="KDE", QT_QPA_PLATFORMTHEME="")
 
-from PySide6.QtCore import QPoint, QPointF, Qt, QUrl  # noqa: E402
+from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl  # noqa: E402
+from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent  # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -162,13 +165,46 @@ def main():
     QTest.qWait(400)
     assert not shown("Qualcosa non ha funzionato"), "a refusal is not an error"
 
-    backend.importUrl(QUrl.fromLocalFile("/x/good.deb"))
+    click("Installa un programma")
+    wait(lambda: shown("Installa dal percorso"), "page to install")
+    picture("6-install")
+    asked = []
+    execute, backend.execute = backend.execute, lambda title, *a: asked.append(a[-1])
+    for text in ("~/a b.deb", " '/x/a b.deb' ", "file:///x/a%20b.deb"):
+        backend.importPath(text)
+    # Real drop events: a normal one, and one as Qt gives it when the portal
+    # of the desktop fails (list of files empty, names in the KDE format).
+    asked_by_path, asked = asked, []
+    backend.execute = lambda title, *a: asked.append(a[-1])
+
+    def drop(formats, y):
+        data = QMimeData()
+        for name, content in formats.items():
+            data.setData(name, content)
+        for event in (QDragEnterEvent, QDragMoveEvent, QDropEvent):
+            place = QPointF(300, y) if event is QDropEvent else QPoint(300, y)
+            app.sendEvent(window, event(place, Qt.CopyAction | Qt.MoveAction, data, Qt.LeftButton, Qt.NoModifier))
+
+    good = b"file:///x/a%20b.deb\r\nfile:///x/c.deb\r\n"
+    drop({"text/uri-list": good}, 100)
+    drop({"text/uri-list": b"", "application/x-kde4-urilist": good}, 270)
+    assert asked == ["/x/a b.deb"] * 2, (asked, warnings)
+    drop({"text/uri-list": b""}, 400)
+    click("Chiudi")
+    wait(lambda: not shown("non è leggibile"), "message closed")
+    asked = asked_by_path
+    backend.execute = execute
+    assert asked == [os.path.expanduser("~/a b.deb"), "/x/a b.deb", "/x/a b.deb"], asked
+    field = next(i for i in items() if i.objectName() == "pathField")
+    field.setProperty("text", "/x/good.deb")
+    click("Installa dal percorso")
     click("bin/b")
     wait(lambda: not shown("bin/b"), "choice closed")
     click("Sì")
     wait(lambda: backend.programs, "program in the list")
     assert backend.env.programs["prova"]["executable"] == "bin/b"
     click("Chiudi")
+    wait(lambda: shown("Avvia"), "back to the installed programs")
     picture("5-list")
 
     wait(lambda: not shown("prova è installato"), "message closed")
@@ -181,9 +217,9 @@ def main():
     wait(lambda: backend.results, "results")
     assert [r["name"] for r in backend.results] == ["editor", "abc"]
     assert "è" in backend.results[0]["text"]
-    click("Cerca")
-    wait(lambda: shown("perfetto"), "search page")
-    picture("6-search")
+    click("Installa un programma")
+    wait(lambda: shown("perfetto"), "results")
+    picture("7-search")
 
     backend.update()
     wait(lambda: backend.busy, "operation")
@@ -196,7 +232,7 @@ def main():
     click("Sì")
     wait(lambda: not backend.programs, "removed")
     assert backend.recipe("prova") == ""
-    serious = [w for w in warnings if re.search(r"Error|undefined|not a function|Unable to assign", w)]
+    serious = [w for w in warnings if re.search(r"Error|undefined|Could not convert|not a function|Unable to assign", w)]
     assert not serious, serious
     print("window: all checks passed")
     backend.timer.stop()
