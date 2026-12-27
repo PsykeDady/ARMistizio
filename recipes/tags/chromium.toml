@@ -1,5 +1,7 @@
 # Browsers based on Chromium.
 preload = ["libchromiumfix.so"]
+# Opened while running, so not among the libraries the program declares.
+packages = ["gtk3", "libxss", "libglvnd", "wayland"]
 args = [
     "--no-sandbox", "--no-first-run", "--ozone-platform=wayland",
     # The GPU through Vulkan. If it does not work, Chromium goes back to the CPU.

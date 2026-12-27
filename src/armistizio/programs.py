@@ -3,17 +3,21 @@
 
 import configparser
 import fnmatch
+import mmap
 import os
 import re
 import shutil
 import signal
 import subprocess
 import sys
+import time
 import tomllib
 from datetime import datetime
 
 from . import elf
-from .environment import Error
+from .doctor import advice
+from .environment import NATIVE, Error
+from .i18n import _
 
 RUNNER = "box64"
 LOG_LIMIT = 5 << 20
@@ -24,9 +28,10 @@ def xdg(variable, fallback):
     return value if value.startswith("/") else os.path.expanduser(fallback)
 
 
-def load_recipe(app_dir, name=None, libraries=(), files=()):
+def load_recipe(app_dir, name=None, libraries=(), files=(), binary=None):
     """The generic recipe, completed by those of the tags that match the
-    libraries or the files of the program, or that its own recipe names, and by its own."""
+    libraries, the files or the content of the program, or that its own recipe
+    names, and by its own."""
     folder_ = os.path.join(app_dir, "recipes")
 
     def read(*path):
@@ -36,9 +41,16 @@ def load_recipe(app_dir, name=None, libraries=(), files=()):
         except FileNotFoundError:
             return {}
         except tomllib.TOMLDecodeError as e:
-            raise Error(f"the recipe {os.path.join(*path)} is not valid: {e}") from e
+            raise Error(_("the recipe {file} is not valid: {reason}", file=os.path.join(*path), reason=e)) from e
 
     own = read("programs", name + ".toml") if name else {}
+    if name and not own and os.path.isdir(os.path.join(folder_, "programs")):
+        # The same program may have another name in another package format.
+        for file in sorted(os.listdir(os.path.join(folder_, "programs"))):
+            data = read("programs", file) if file.endswith(".toml") else {}
+            if name in data.get("names", []):
+                own = data
+    files = ["/" + f for f in files]
     tags = {}
     if os.path.isdir(os.path.join(folder_, "tags")):
         for file in sorted(os.listdir(os.path.join(folder_, "tags"))):
@@ -48,7 +60,8 @@ def load_recipe(app_dir, name=None, libraries=(), files=()):
                 match = data.get("match", {})
                 if (tag in own.get("tags", [])
                         or any(fnmatch.filter(libraries, pattern) for pattern in match.get("libraries", []))
-                        or any(fnmatch.filter(files, pattern) for pattern in match.get("files", []))):
+                        or any(fnmatch.filter(files, pattern) for pattern in match.get("files", []))
+                        or contains(binary, match.get("contents", []))):
                     tags[tag] = data
     recipe = {"skip_packages": [], "packages": [], "preload": [], "args": [], "env": {}, "fix": []}
     for data in (read("default.toml"), *tags.values(), own):
@@ -63,8 +76,41 @@ def load_recipe(app_dir, name=None, libraries=(), files=()):
     return recipe
 
 
+def contains(binary, texts):
+    """Whether one of the texts is in a file. For libraries that a program
+    opens while running: they are not among those it declares."""
+    if not binary or not texts:
+        return False
+    try:
+        with open(binary, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            return any(data.find(text.encode()) >= 0 for text in texts)
+    except (OSError, ValueError):
+        return False
+
+
 def folder(env, name):
     return os.path.join(env.data, "programs", name)
+
+
+def base_of(env, name):
+    """The folder the paths of a program start from."""
+    return os.path.join(folder(env, name), "files") if env.programs[name].get("imported") else env.root
+
+
+def files_of(env, name):
+    program = env.programs[name]
+    return program["files"] if program.get("imported") else env.state["packages"][name]["files"]
+
+
+def version_of(env, name):
+    program = env.programs[name]
+    return program["version"] if program.get("imported") else env.state["packages"][name]["version"]
+
+
+def title_of(env, name):
+    desktop = env.programs[name]["desktop"]
+    entry = read_desktop(os.path.join(base_of(env, name), desktop)) if desktop else {}
+    return entry.get("Name", name)
 
 
 def menu_file(name):
@@ -96,7 +142,7 @@ def find_program(env, name, executable=None):
     desktops.sort(key=lambda d: (name not in os.path.basename(d[0]).lower(), len(d[0])))
     if executable:
         if executable not in files:
-            raise Error(f"{name} does not contain {executable}: its recipe is for another version")
+            raise Error(_("{name} does not contain {file}: its recipe is for another version", name=name, file=executable))
         return {"executable": executable, "desktop": desktops[0][0] if desktops else None}
     for file, entry in desktops:
         command = "usr/bin/" + os.path.basename(entry["Exec"].split()[0].strip('"'))
@@ -107,83 +153,122 @@ def find_program(env, name, executable=None):
     if len(commands) == 1:
         return {"executable": commands[0], "desktop": None}
     if not commands:
-        raise Error(f"{name} contains no program to start (is it a library?)")
-    raise Error(f"{name} contains several commands and none is the main one: "
+        raise Error(_("{name} contains no program to start (is it a library?)", name=name))
+    raise Error(_("{name} contains several commands and none is the main one:", name=name) + " "
                 + ", ".join(sorted(os.path.basename(c) for c in commands)))
 
 
-def binary_of(env, executable):
-    """The x86-64 file that box64 has to run: the program, or the interpreter
-    of a script when the environment contains it."""
-    path = os.path.join(env.root, executable)
+def binary_of(env, base, executable):
+    """Full path of the x86-64 file that box64 has to run: the program, or the
+    interpreter of a script when the environment contains it."""
+    path = os.path.join(base, executable)
     machine = elf.machine(path)
     if machine == elf.X86_64:
-        return executable
+        return path
     if machine is not None:
-        raise Error(f"{path} is not an x86-64 program")
+        raise Error(_("{file} is not an x86-64 program", file=path))
     try:
         with open(path, "rb") as f:
             line = f.readline(256).decode(errors="replace")
     except OSError as e:
-        raise Error(f"cannot read {path}: {e.strerror}") from e
+        raise Error(_("cannot read {path}: {reason}", path=path, reason=e.strerror)) from e
     words = line[2:].split() if line.startswith("#!") else []
     if words and os.path.basename(words[0]) == "env":
         words = words[1:]
     interpreter = os.path.basename(words[0]) if words else "?"
-    inside = "usr/bin/" + interpreter
-    if elf.machine(os.path.join(env.root, inside)) == elf.X86_64:
+    inside = os.path.join(env.root, "usr/bin", interpreter)
+    if elf.machine(inside) == elf.X86_64:
         return inside
-    raise Error(f"{path} is a script for {interpreter}, which is not in the x86 environment: not supported yet")
+    raise Error(_("{file} is a script for {interpreter}, which is not in the x86 environment: not supported yet",
+                  file=path, interpreter=interpreter))
 
 
-def libraries_of(env, executable):
-    """(all, missing): every library a program uses, also indirectly, and those
-    that neither the environment nor box64 with the ARM system provide."""
-    where = {}
+def wrapped_by_runner():
+    """A function telling whether the runner passes a library to the ARM system."""
+    runner = shutil.which(RUNNER)
+    content = b""
+    if runner:
+        with open(runner, "rb") as f:
+            content = f.read()
+    return lambda name: os.path.exists("/usr/lib/" + name) and b"\0" + name.encode() + b"\0" in content
+
+
+def libraries_of(env, base, executable, bundled=()):
+    """(all, missing, folders): every library a program uses, also indirectly;
+    those that neither the program (bundled: its files), the environment nor
+    box64 with the ARM system provide; the folders of the bundled ones."""
+    where, own = {}, {}
     for package in env.state["packages"].values():
         for file in package["files"]:
             if ".so" in file:
                 where.setdefault(os.path.basename(file), os.path.join(env.root, file))
-    runner = shutil.which(RUNNER)
-    wrapped = b""
-    if runner:
-        with open(runner, "rb") as f:
-            wrapped = f.read()
-    seen, queue, missing = set(), [os.path.join(env.root, binary_of(env, executable))], []
+    for file in bundled:
+        if ".so" in file and elf.machine(os.path.join(base, file)) == elf.X86_64:
+            own.setdefault(os.path.basename(file), file)
+    wrapped = wrapped_by_runner()
+    seen, queue, missing, folders = set(), [binary_of(env, base, executable)], [], []
     while queue:
         for name in elf.needed(queue.pop()):
             if name in seen or name.startswith("ld-linux"):
                 continue
             seen.add(name)
-            if name in where:
+            if name in own:
+                queue.append(os.path.join(base, own[name]))
+                if os.path.dirname(own[name]) not in folders:
+                    folders.append(os.path.dirname(own[name]))
+            elif name in where:
                 queue.append(where[name])
-            elif not (os.path.exists("/usr/lib/" + name) and b"\0" + name.encode() + b"\0" in wrapped):
+            elif not wrapped(name):
                 missing.append(name)
-    return sorted(seen), sorted(missing)
+    return sorted(seen), sorted(missing), folders
+
+
+def packages_for(env, base, executable, bundled, skip):
+    """The packages with the libraries an imported program needs from outside."""
+    own = {os.path.basename(f): f for f in bundled if ".so" in f}
+    seen, queue, outside = set(), [os.path.join(base, executable)], set()
+    while queue:
+        for name in elf.needed(queue.pop()):
+            if name in seen or name.startswith("ld-linux") or name in NATIVE:
+                continue
+            seen.add(name)
+            if name in own:
+                queue.append(os.path.join(base, own[name]))
+            else:
+                outside.add(name)
+    return sorted(set(env.owners(outside).values()) - set(skip))
 
 
 def recipe_of(env, app_dir, name):
     """The complete recipe of an installed program."""
     program = env.programs[name]
+    base = base_of(env, name)
     # Not recorded by versions before 0.3.
-    libraries = program.get("libraries") or libraries_of(env, program["executable"])[0]
-    return load_recipe(app_dir, name, libraries, env.state["packages"][name]["files"])
+    libraries = program.get("libraries") or libraries_of(env, base, program["executable"])[0]
+    return load_recipe(app_dir, name, libraries, files_of(env, name), os.path.join(base, program["executable"]))
 
 
 def find_icon(env, name, icon):
-    """Full path of an icon of the environment, else the name for the icon theme."""
-    if not icon:
-        return "application-x-executable"
+    """Full path of an icon of the program, else the name for the icon theme."""
+    base = base_of(env, name)
     if icon.startswith("/"):
-        inside = os.path.join(env.root, icon.lstrip("/"))
+        inside = os.path.join(base, icon.lstrip("/"))
         return inside if os.path.isfile(inside) else icon
-    best = (-1, icon)
-    for file in env.state["packages"][name]["files"]:
-        match = re.fullmatch(r"usr/share/(?:pixmaps|icons/hicolor/([^/]+)/apps)/(.+)\.(?:svg|png|xpm)", file)
+    icon = re.sub(r"\.(svg|png|xpm)$", "", icon)
+    best = (-1, icon or "application-x-executable")
+    for file in files_of(env, name):
+        match = re.fullmatch(r"(?:.*/)?share/(?:pixmaps|icons/hicolor/([^/]+)/apps)/(.+)\.(?:svg|png|xpm)", file)
         if match and match[2] == icon:
             size = match[1] or "1"
             rank = 1000 if size == "scalable" else int(size.split("x")[0]) if size[0].isdigit() else 0
-            best = max(best, (rank, os.path.join(env.root, file)))
+            best = max(best, (rank, os.path.join(base, file)))
+        elif env.programs[name].get("imported"):
+            # AppImage: next to the menu entry. Browsers and Electron: product_logo_128.png, icon.png.
+            stem, extension = os.path.splitext(os.path.basename(file))
+            if extension in (".png", ".svg") and "/" not in file and stem == icon:
+                best = max(best, (0, os.path.join(base, file)))
+            elif re.fullmatch(r"product_logo_(128|256)\.png|icon\.png", os.path.basename(file)):
+                best = max(best, (-0.5, os.path.join(base, file)))
     return best[1]
 
 
@@ -196,9 +281,12 @@ def quote(text):
 def write_menu(env, name, command):
     """Menu entry that starts the program through ARMistizio."""
     desktop = env.programs[name]["desktop"]
-    if not desktop:
+    if desktop:
+        source = read_desktop(os.path.join(base_of(env, name), desktop))
+    elif env.programs[name].get("imported"):
+        source = {"Name": name, "Exec": "%F", "Categories": "Utility;"}
+    else:
         return
-    source = read_desktop(os.path.join(env.root, desktop))
     lines = ["[Desktop Entry]", "Type=Application"]
     for key, value in source.items():
         if re.fullmatch(r"Name(\[.+\])?", key):
@@ -225,6 +313,7 @@ def environment_of(env, app_dir, name, recipe):
         **os.environ,
         "PATH": fixes + ":" + os.environ.get("PATH", "/usr/bin"),
         "ARMISTIZIO_ROOT": env.root,
+        "ARMISTIZIO_PROGRAM": name,
         "BOX64_NOBANNER": "1",
         "XDG_CONFIG_HOME": own + "/config",
         "XDG_DATA_HOME": own + "/data",
@@ -238,20 +327,78 @@ def environment_of(env, app_dir, name, recipe):
         variables["BOX64_LD_PRELOAD"] = ":".join(os.path.join(fixes, lib) for lib in recipe["preload"])
     for key, value in recipe["env"].items():
         variables[key] = value.replace("{root}", env.root).replace("{fixes}", fixes)
+        if not value:
+            del variables[key]
+    variables.pop("ARMISTIZIO_FRONTEND", None)
+    if env.programs[name].get("imported"):
+        base = base_of(env, name)
+        variables["ARMISTIZIO_FILES"] = variables["APPDIR"] = base
+        folders = [os.path.join(base, f) for f in env.programs[name]["folders"]]
+        variables["BOX64_LD_LIBRARY_PATH"] = ":".join(filter(None, [*folders, variables.get("BOX64_LD_LIBRARY_PATH")]))
     return variables
+
+
+def processes(env):
+    """{program: [pid]} of the x86 processes started from this environment.
+    Native programs opened by them (a file manager, ...) are not included."""
+    found = {}
+    runner = shutil.which(RUNNER)
+    runner = os.path.realpath(runner) if runner else None
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            if os.readlink(f"/proc/{pid}/exe") != runner:
+                continue
+            with open(f"/proc/{pid}/environ", "rb") as f:
+                variables = f.read().split(b"\0")
+        except OSError:  # it ended, or belongs to somebody else
+            continue
+        if b"ARMISTIZIO_ROOT=" + os.fsencode(env.root) in variables:
+            for variable in variables:
+                if variable.startswith(b"ARMISTIZIO_PROGRAM="):
+                    found.setdefault(os.fsdecode(variable[19:]), []).append(int(pid))
+    return found
+
+
+def stop(env, name, force=False, wait=10):
+    """Ask a program to close (or end it at once); return whether it did."""
+    if name not in env.programs:
+        raise Error(_("{name} is not installed", name=name))
+    pids = processes(env).get(name, [])
+    if not pids:
+        raise Error(_("{name} is not running", name=name))
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGKILL if force else signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    end = time.monotonic() + wait
+    while name in processes(env):
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.2)
+    return True
+
+
+def tell(text):
+    """Report the end of a program: started from the menu, nobody sees stderr."""
+    print(text, file=sys.stderr)
+    if not sys.stderr.isatty() and os.environ.get("ARMISTIZIO_FRONTEND") != "1" and shutil.which("notify-send"):
+        subprocess.run(["notify-send", "-a", "ARMistizio", "-i", "armistizio", "ARMistizio", text],
+                       check=False, capture_output=True, timeout=10)
 
 
 def run(env, app_dir, name, args):
     """Start a program and wait for it; return its exit status."""
     if name not in env.programs:
-        raise Error(f'{name} is not installed; try "armistizio install {name}"')
+        raise Error(_('{name} is not installed; try "armistizio install {name}"', name=name))
     if not shutil.which(RUNNER):
-        raise Error(f'{RUNNER} is missing; see "armistizio doctor"')
+        raise Error(advice(RUNNER))
     executable = env.programs[name]["executable"]
-    binary = binary_of(env, executable)
-    command = [RUNNER, os.path.join(env.root, binary)]
-    if binary != executable:
-        command.append(os.path.join(env.root, executable))
+    path = os.path.join(base_of(env, name), executable)
+    binary = binary_of(env, base_of(env, name), executable)
+    command = [RUNNER, binary]
+    if binary != path:
+        command.append(path)
     recipe = recipe_of(env, app_dir, name)
     own = folder(env, name)
     for part in ("config", "data", "cache", "state"):
@@ -274,13 +421,13 @@ def run(env, app_dir, name, args):
         output.write(f"=== exit status {code}\n")
     number = -code if code < 0 else code - 128 if 128 < code < 160 else 0
     if number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGKILL):
-        print(f"{name} was closed.", file=sys.stderr)
+        print(_("{name} was closed.", name=name), file=sys.stderr)
     elif number:
         try:
             reason = signal.Signals(number).name
         except ValueError:
             reason = f"signal {number}"
-        print(f"{name} crashed ({reason}). Details: {log}", file=sys.stderr)
+        tell(_("{name} crashed ({reason}). Details: {log}", name=name, reason=reason, log=log))
     elif code:
-        print(f"{name} ended with an error (status {code}). Details: {log}", file=sys.stderr)
+        tell(_("{name} ended with an error (status {code}). Details: {log}", name=name, code=code, log=log))
     return 128 + number if number else code

@@ -4,15 +4,16 @@
 import argparse
 import contextlib
 import os
-import platform
 import re
 import shutil
 import subprocess
 import sys
 
-from . import __version__, programs
-from .doctor import doctor
+from . import __version__, imports, programs
+from .doctor import KIRIGAMI, advice, doctor, install_command, missing
 from .environment import Environment, Error
+from .i18n import _
+from .ui import choose, confirm
 
 
 def human(size):
@@ -31,15 +32,6 @@ def tree_size(path):
     return total
 
 
-def confirm(question, yes):
-    if yes:
-        return
-    if not sys.stdin.isatty():
-        raise Error("no terminal to ask for confirmation; add --yes")
-    if input(f"{question} [y/N] ").strip().lower() not in ("y", "yes", "s", "si", "sì"):
-        raise Error("nothing was changed")
-
-
 def command_path():
     return os.path.realpath(sys.argv[0])
 
@@ -52,88 +44,161 @@ def search(env, args):
     word = args.words[0].lower()
     found.sort(key=lambda p: (p[0] == word, p[0].startswith(word), word in p[0]))
     for name, version, text in found:
-        mark = " [installed]" if name in env.programs else ""
+        mark = " " + _("[installed]") if name in env.programs else ""
         print(f"{name} {version}{mark}\n    {text}")
     if not found:
-        print("Nothing found.")
+        print(_("Nothing found."))
     return 0 if found else 1
 
 
-def resolve(env, app_dir, names):
+def resolve(env, app_dir, names, extra=()):
     """The packages of these programs, with the extra ones of their recipes."""
-    targets = set(names)
+    targets = set(extra)
+    skip = set(programs.load_recipe(app_dir)["skip_packages"])
     for name in names:
-        targets.update(programs.load_recipe(app_dir, name)["packages"])
-    return env.resolve(sorted(targets), set(programs.load_recipe(app_dir)["skip_packages"]))
+        program = env.programs.get(name, {})
+        if program.get("imported"):
+            targets.update(program["packages"], programs.recipe_of(env, app_dir, name)["packages"])
+        else:
+            targets.add(name)
+            targets.update(programs.load_recipe(app_dir, name)["packages"])
+    return env.resolve(sorted(targets), skip)
 
 
-def change(env, app_dir, names, yes, question):
-    """Bring the environment to what the programs in names need, all from the
-    same package lists: libraries are shared and never of mixed ages."""
-    wanted = resolve(env, app_dir, names)
+def change(env, wanted, yes, question):
+    """Say what has to be downloaded and ask."""
     installed = env.state["packages"]
     changed = [p for p in wanted.values() if installed.get(p.name, {}).get("version") != p.version]
     size = sum(p.size for p in changed)
     if changed:
-        print(f"{len(changed)} packages to download, {human(size)}, from the official Arch Linux repositories.")
-        free = shutil.disk_usage(env.base).free
-        if free < size * 6:
-            raise Error(f"not enough space: about {human(size * 6)} needed, {human(free)} free")
+        print(_("{count} packages to download, {size}, from the official Arch Linux repositories.",
+                count=len(changed), size=human(size)))
+        need_space(env, size * 6)
         confirm(question, yes)
-    return wanted
+    return bool(changed)
+
+
+def need_space(env, size):
+    free = shutil.disk_usage(env.base).free
+    if free < size:
+        raise Error(_("not enough space: about {size} needed, {free} free", size=human(size), free=human(free)))
 
 
 def install(env, app_dir, args):
     name = args.name
     if not re.fullmatch(r"[a-z0-9@_+][a-z0-9@._+-]*", name):
-        raise Error(f'"{name}" is not a package name')
+        raise Error(_('"{name}" is not a package name', name=name))
     with env.lock():
         if name in env.programs:
-            print(f'{name} is already installed; "armistizio update" updates it.')
+            print(_('{name} is already installed; "armistizio update" updates it.', name=name))
             return 0
         env.refresh()
-        if subprocess.run(["pacman", "-Si", "--", name], capture_output=True, check=False).returncode == 0:
-            print(f"Note: {name} also exists for ARM, faster and more stable: sudo pacman -S {name}")
-        print("x86 programs run with your permissions, without isolation.")
+        say_native(name)
         before = set(env.programs)
-        wanted = change(env, app_dir, before | {name}, args.yes, f"Install {name}?")
+        # All programs from the same package lists: libraries are shared and
+        # never of mixed ages.
+        wanted = resolve(env, app_dir, before | {name})
+        change(env, wanted, args.yes, _("Install {name}?", name=name))
         env.apply(wanted)
         try:
             entry = programs.find_program(env, name, programs.load_recipe(app_dir, name)["executable"])
-            programs.binary_of(env, entry["executable"])
+            programs.binary_of(env, env.root, entry["executable"])
         except Error:
             # Not a program we can start: leave the environment as it was.
             env.apply(resolve(env, app_dir, before))
             raise
-        entry["libraries"], missing = programs.libraries_of(env, entry["executable"])
+        entry["libraries"], missing, _folders = programs.libraries_of(env, env.root, entry["executable"])
         env.programs[name] = entry
         env.save()
         programs.write_menu(env, name, command_path())
+    say_installed(env, app_dir, name, missing)
+    return 0
+
+
+def say_native(name):
+    if subprocess.run(["pacman", "-Si", "--", name], capture_output=True, check=False).returncode == 0:
+        print(_("Note: {name} also exists for ARM, faster and more stable: sudo pacman -S {name}", name=name))
+    print(_("x86 programs run with your permissions, without isolation."))
+
+
+def say_installed(env, app_dir, name, missing):
     if missing:
-        print("Libraries that may be missing: " + ", ".join(missing))
-    print(f"{name} is installed. Start it with: armistizio run {name}"
-          + (", or from the menu." if entry["desktop"] else ""))
+        print(_("Libraries that may be missing:") + " " + ", ".join(missing))
+    print(_("{name} is installed. Start it from the menu, or with: armistizio run {name}", name=name)
+          if os.path.exists(programs.menu_file(name)) else
+          _("{name} is installed. Start it with: armistizio run {name}", name=name))
     recipe = programs.recipe_of(env, app_dir, name)
-    print("Recipes: " + ", ".join(["default", *recipe["tags"]]) + f' (see "armistizio recipe {name}")')
+    print(_("Recipes:") + " " + ", ".join(["default", *recipe["tags"]]) + f' (armistizio recipe {name})')
     print_tested(recipe)
+
+
+def import_(env, app_dir, args):
+    """Import a program from a file or a folder; again: replace it, keeping its data."""
+    path = os.path.abspath(args.file)
+    kind = imports.inspect(path)
+    with env.lock(), imports.staging(env.data) as (files, work):
+        need_space(env, tree_size(path) if kind == "folder" else os.path.getsize(path) * 6)
+        print(_("Reading {file} ...", file=os.path.basename(path)), flush=True)
+        found = imports.unpack(kind, path, files, work)
+        name = imports.identifier(args.name) if args.name else found["name"]
+        if name in env.programs and not env.programs[name].get("imported"):
+            name += "-file"  # installed from the repositories too: keep both
+        if name in programs.processes(env):
+            raise Error(_("{name} is running: close it first", name=name))
+        listed = imports.list_files(files)
+        own = programs.load_recipe(app_dir, name)
+        wanted = args.executable or own["executable"]
+        try:
+            executable, desktop = imports.find_main(files, listed, name, wanted, programs.read_desktop)
+        except imports.Choice as e:
+            wanted = choose(_("Which of these is the program to start?"), e.candidates)
+            executable, desktop = imports.find_main(files, listed, name, wanted, programs.read_desktop)
+        print(_("Program: {name} {version} ({file})", name=name, version=found["version"], file=executable))
+        if name in env.programs:
+            print(_("It replaces version {version}; its settings and data are kept.", version=env.programs[name]["version"]))
+        say_native(name)
+        env.refresh()
+        entry = {"imported": True, "version": found["version"], "source": os.path.basename(path), "executable": executable,
+                 "desktop": desktop, "files": listed}
+        entry["packages"] = programs.packages_for(env, files, executable, listed, own["skip_packages"])
+        before = set(env.programs)
+        # The tags depend on all the libraries, known once they are here: first
+        # those of the program alone, enough for the packages of the recipe.
+        direct = programs.libraries_of(env, files, executable, listed)[0]
+        extra = programs.load_recipe(app_dir, name, direct, listed, os.path.join(files, executable))["packages"]
+        packages = resolve(env, app_dir, before - {name}, {*entry["packages"], *extra})
+        if not change(env, packages, args.yes, _("Import {name}?", name=name)):
+            confirm(_("Import {name}?", name=name), args.yes)
+        env.apply(packages)
+        entry["libraries"], missing, entry["folders"] = programs.libraries_of(env, files, executable, listed)
+        target = os.path.join(programs.folder(env, name), "files")
+        old = os.path.join(work, "old")
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        if os.path.isdir(target):
+            os.replace(target, old)
+        os.replace(files, target)
+        env.programs[name] = entry
+        env.save()
+        programs.write_menu(env, name, command_path())
+    say_installed(env, app_dir, name, missing)
     return 0
 
 
 def print_tested(recipe):
     tested = recipe["tested"]
     if tested:
-        print(f"Tested: {tested['version']} on {tested['device']}: {tested['result']}.")
+        print(_("Tested: {version} on {device}: {result}.", **tested))
     else:
-        print("Nobody has recorded a test of this program: it may not work.")
+        print(_("Nobody has recorded a test of this program: it may not work."))
 
 
 def recipe(env, app_dir, args):
     if args.name not in env.programs:
-        raise Error(f"{args.name} is not installed")
+        raise Error(_("{name} is not installed", name=args.name))
     found = programs.recipe_of(env, app_dir, args.name)
-    print("Tags: " + (", ".join(found["tags"]) or "none"))
+    print(_("Tags:") + " " + (", ".join(found["tags"]) or "-"))
     for fix in found["fix"]:
-        print(f"- {fix['symptom']}\n    cause: {fix['cause']}\n    solution: {fix['solution']}")
+        print("- " + fix["symptom"] + "\n    " + _("cause:") + " " + fix["cause"] + "\n    " + _("solution:") + " " + fix["solution"])
     print_tested(found)
     return 0
 
@@ -141,15 +206,20 @@ def recipe(env, app_dir, args):
 def update(env, app_dir, args):
     with env.lock():
         env.refresh(force=True)
-        wanted = change(env, app_dir, set(env.programs), args.yes, "Update?")
+        wanted = resolve(env, app_dir, set(env.programs))
+        change(env, wanted, args.yes, _("Update?"))
         env.apply(wanted)
-        for name in env.programs:
-            entry = programs.find_program(env, name, programs.load_recipe(app_dir, name)["executable"])
-            entry["libraries"] = programs.libraries_of(env, entry["executable"])[0]
-            env.programs[name] = entry
+        for name, entry in env.programs.items():
+            if entry.get("imported"):
+                entry["libraries"], _missing, entry["folders"] = programs.libraries_of(
+                    env, programs.base_of(env, name), entry["executable"], entry["files"])
+            else:
+                entry = programs.find_program(env, name, programs.load_recipe(app_dir, name)["executable"])
+                entry["libraries"] = programs.libraries_of(env, env.root, entry["executable"])[0]
+                env.programs[name] = entry
             programs.write_menu(env, name, command_path())
         env.save()
-    print("Everything is up to date.")
+    print(_("Everything is up to date."))
     return 0
 
 
@@ -157,7 +227,10 @@ def remove(env, app_dir, args):
     name = args.name
     with env.lock():
         if name not in env.programs:
-            raise Error(f"{name} is not installed")
+            raise Error(_("{name} is not installed", name=name))
+        if name in programs.processes(env):
+            raise Error(_("{name} is running: close it first", name=name))
+        imported = env.programs[name].get("imported")
         others = set(env.programs) - {name}
         keep = resolve(env, app_dir, others)
         packages = env.state["packages"]
@@ -172,29 +245,47 @@ def remove(env, app_dir, args):
                 with contextlib.suppress(OSError):
                     size += os.lstat(os.path.join(env.root, file)).st_size
         own = programs.folder(env, name)
-        print(f"Will be removed:\n  {name} and {len(unused) - 1} packages used only by it: {human(size)}")
-        if os.path.isdir(own):
-            text = "kept (--keep-data)" if args.keep_data else human(tree_size(own))
-            print(f"  its settings, data and log in {own}: {text}")
-            for part in sorted(os.listdir(own)):
+        print(_("Will be removed:"))
+        if imported or name in unused:
+            print("  " + name + (f": {human(tree_size(os.path.join(own, 'files')))}" if imported else ""))
+        if libraries := [n for n in unused if n != name]:
+            print("  " + _("{count} packages used only by it", count=len(libraries)))
+        if unused:
+            print("  " + _("in all {size} from {folder}", size=human(size), folder=env.root))
+        parts = [p for p in sorted(os.listdir(own)) if p != "files"] if os.path.isdir(own) else []
+        if parts:
+            data = sum(tree_size(os.path.join(own, p)) if os.path.isdir(os.path.join(own, p))
+                       else os.path.getsize(os.path.join(own, p)) for p in parts)
+            print("  " + _("its settings, data and log in {folder}:", folder=own) + " "
+                  + (_("kept") + " (--keep-data)" if args.keep_data else human(data)))
+            for part in parts:
                 print(f"    {part}")
-        confirm(f"Remove {name}?", args.yes)
+        confirm(_("Remove {name}?", name=name), args.yes)
         with contextlib.suppress(FileNotFoundError):
             os.remove(programs.menu_file(name))
         del env.programs[name]
         env.apply(wanted)
-        if os.path.isdir(own) and not args.keep_data:
+        if args.keep_data:
+            shutil.rmtree(os.path.join(own, "files"), ignore_errors=True)
+        elif os.path.isdir(own):
             shutil.rmtree(own)
-    print(f"{name} is removed.")
+    print(_("{name} is removed.", name=name))
     return 0
 
 
 def show(env, _args):
     for name in sorted(env.programs):
-        print(f"{name} {env.state['packages'][name]['version']}")
+        print(f"{name} {programs.version_of(env, name)}" + (" " + _("[imported]") if env.programs[name].get("imported") else ""))
     if not env.programs:
-        print('No program is installed; try "armistizio search WORD".')
+        print(_('No program is installed; try "armistizio search WORD".'))
     return 0
+
+
+def stop(env, _app_dir, args):
+    if programs.stop(env, args.name, args.force):
+        print(_("{name} was closed.", name=args.name))
+        return 0
+    raise Error(_("{name} does not close; end it with: armistizio stop --force {name} (unsaved work is lost)", name=args.name))
 
 
 def main(app_dir, argv=None):
@@ -207,40 +298,56 @@ def main(app_dir, argv=None):
     def command(name, text, yes=False):
         sub = commands.add_parser(name, help=text, description=text)
         if yes:
-            sub.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
+            sub.add_argument("-y", "--yes", action="store_true", help=_("do not ask for confirmation"))
         return sub
 
-    command("search", "search the official Arch Linux x86-64 repositories").add_argument("words", nargs="+", metavar="WORD")
-    command("install", "install an x86-64 program", yes=True).add_argument("name")
-    sub = command("run", "start an installed program")
+    command("gui", _("open the window of ARMistizio")).add_argument("file", nargs="?", metavar="FILE", help=_("a file to import"))
+    command("search", _("search the official Arch Linux x86-64 repositories")).add_argument("words", nargs="+", metavar="WORD")
+    command("install", _("install an x86-64 program from those repositories"), yes=True).add_argument("name")
+    sub = command("import", _("import a program from a folder, an archive, a .deb or an AppImage"), yes=True)
+    sub.add_argument("file", metavar="FILE")
+    sub.add_argument("--name", help=_("name to give to the program"))
+    sub.add_argument("--executable", metavar="PATH", help=_("the file to start, when it is not found alone"))
+    sub = command("run", _("start an installed program"))
     sub.add_argument("name")
-    sub.add_argument("args", nargs=argparse.REMAINDER, help="files or options for the program")
-    command("list", "list the installed programs")
-    command("update", "update every program and library", yes=True)
-    sub = command("remove", "remove a program, its data and the libraries only it uses", yes=True)
+    sub.add_argument("args", nargs=argparse.REMAINDER, help=_("files or options for the program"))
+    sub = command("stop", _("close a running program"))
     sub.add_argument("name")
-    sub.add_argument("--keep-data", action="store_true", help="keep the settings and data of the program")
-    command("recipe", "show the corrections applied to an installed program").add_argument("name")
-    command("doctor", "check what ARMistizio needs on this system (read-only)")
+    sub.add_argument("--force", action="store_true", help=_("end it at once: unsaved work is lost"))
+    command("list", _("list the installed programs"))
+    command("update", _("update every program and library of the repositories"), yes=True)
+    sub = command("remove", _("remove a program, its data and the libraries only it uses"), yes=True)
+    sub.add_argument("name")
+    sub.add_argument("--keep-data", action="store_true", help=_("keep the settings and data of the program"))
+    command("recipe", _("show the corrections applied to an installed program")).add_argument("name")
+    command("doctor", _("check what ARMistizio needs on this system (read-only)"))
     args = parser.parse_args(argv)
 
     if args.command is None:
         parser.print_help()
         return 0
     if args.command == "doctor":
-        return doctor(app_dir, platform.machine(), shutil.which, os.path.isfile)
+        return doctor(app_dir)
     try:
         env = Environment(os.path.join(programs.xdg("XDG_DATA_HOME", "~/.local/share"), "armistizio"))
+        if args.command == "gui":
+            absent = [n for n in missing() if n in ("PySide6", KIRIGAMI)]
+            if absent:
+                text = advice(absent[0]).rsplit("\n", 1)[0] + "\n" + install_command(absent)
+                programs.tell(text)  # started from the menu, nobody sees the terminal
+                return 1
+            from .gui import main as window
+            return window(env, app_dir, command_path(), args.file)
         if args.command == "run":
             return programs.run(env, app_dir, args.name, args.args)
         if args.command == "search":
             return search(env, args)
         if args.command == "list":
             return show(env, args)
-        return {"install": install, "update": update, "remove": remove, "recipe": recipe}[args.command](env, app_dir, args)
+        return {"install": install, "import": import_, "update": update, "remove": remove, "recipe": recipe, "stop": stop}[args.command](env, app_dir, args)
     except Error as e:
         print(f"armistizio: {e}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
-        print("\narmistizio: interrupted", file=sys.stderr)
+        print("\narmistizio: " + _("interrupted"), file=sys.stderr)
         return 130

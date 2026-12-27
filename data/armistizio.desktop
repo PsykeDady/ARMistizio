@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=ARMistizio
+GenericName=x86 programs on ARM
+GenericName[it]=Programmi x86 su ARM
+Comment=Install and run Linux programs made for PCs
+Comment[it]=Installa e avvia i programmi Linux fatti per i PC
+Exec=armistizio gui %f
+Icon=armistizio
+Terminal=false
+StartupWMClass=armistizio
+Categories=Utility;System;Emulator;
+MimeType=application/vnd.appimage;application/vnd.debian.binary-package;application/x-iso9660-appimage;

@@ -1,0 +1,20 @@
+# Programs written in Rust with winit (egui, iced, Slint...). They load the
+# window libraries while running: recognised by a name inside the program.
+# Tried with ArtCraft Launcher.
+preload = ["libx11fix.so"]
+
+[match]
+contents = ["XcmsAddColorSpace"]
+
+[env]
+WAYLAND_DISPLAY = ""  # empty = removed: the program uses X11
+
+[[fix]]
+symptom = "no window: Failed to load one of xlib's shared libraries"
+cause = "box64 0.4.4 lacks some old functions of libX11 that the program asks for and does not use"
+solution = "libx11fix.so"
+
+[[fix]]
+symptom = "no window on Wayland: Function not implemented"
+cause = "box64 0.4.4 does not support the ppoll system call when made without libc"
+solution = "X11 instead of Wayland"

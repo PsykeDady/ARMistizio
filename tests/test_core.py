@@ -1,16 +1,21 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Tests of the x86 environment and of the commands, without network: a small
 signed repository is made in a temporary folder. Needs pacman (repo-add),
-fakeroot, gpg, bsdtar, clang, lld and box64."""
+fakeroot, gpg, bsdtar, clang, lld and box64; squashfs-tools for AppImages.
+
+Without arguments every test runs, several at once; or: test_core.py Core.NAME"""
 
 import contextlib
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
+import time
 import types
 import unittest
 from unittest import mock
@@ -19,7 +24,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(REPO, "src"))
 
-from armistizio import cli, elf, programs  # noqa: E402
+from armistizio import cli, doctor, elf, i18n, imports, programs  # noqa: E402
 from armistizio.environment import Environment, Error  # noqa: E402
 
 CLANG = ["clang", "--target=x86_64-linux-gnu", "-O1", "-ffreestanding", "-fno-stack-protector",
@@ -94,7 +99,7 @@ class Core(unittest.TestCase):
         shutil.copytree(os.path.join(REPO, "recipes"), self.app + "/recipes")
         with open(self.app + "/recipes/default.toml", "w", encoding="utf-8") as f:
             f.write('skip_packages = ["system"]\n[env]\nBOX64_LD_LIBRARY_PATH = "{root}/usr/lib"\n')
-        patch = mock.patch.dict(os.environ, {"XDG_DATA_HOME": self.data, "HOME": self.dir})
+        patch = mock.patch.dict(os.environ, {"XDG_DATA_HOME": self.data, "HOME": self.dir, "LC_ALL": "C"})
         patch.start()
         self.addCleanup(patch.stop)
         self.packages = {
@@ -276,6 +281,12 @@ class Core(unittest.TestCase):
         self.assertFalse(os.path.exists(self.path("usr/lib/extra")))
 
     def test_shipped_recipes(self):
+        for files in (["chrome_crashpad_handler"], ["opt/x/chrome_crashpad_handler"]):
+            self.assertEqual(programs.load_recipe(REPO, "x", files=files)["tags"], ["chromium"])
+        self.assertEqual(programs.load_recipe(REPO, "vivaldi-stable")["executable"], "opt/vivaldi/vivaldi-bin")
+        with open(self.dir + "/rust", "wb") as f:
+            f.write(b"..XcmsAddColorSpace..")
+        self.assertEqual(programs.load_recipe(REPO, "x", binary=self.dir + "/rust")["tags"], ["winit"])
         recipes = os.path.join(REPO, "recipes")
         names = [f[:-5] for f in os.listdir(recipes + "/programs")]
         libraries = ["libgtk-3.so.0", "libQt6Core.so.6"]
@@ -294,6 +305,235 @@ class Core(unittest.TestCase):
         self.publish()
         self.assertIn("may be missing: libshare.so.1", self.do("install", name="one"))
 
+    # --- import of files ------------------------------------------------------
+
+    def tree(self, files):
+        folder = tempfile.mkdtemp(dir=self.dir)
+        for file, content in files.items():
+            path = os.path.join(folder, file)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            if isinstance(content, tuple):
+                os.symlink(content[0], path)
+                continue
+            with open(path, "wb") as f:
+                f.write(content.encode() if isinstance(content, str) else content)
+            os.chmod(path, 0o755)
+        return folder
+
+    def tar(self, name, files):
+        path = os.path.join(self.dir, name)
+        sh("bsdtar", "-caf", path, "-C", self.tree(files), ".")
+        return path
+
+    def deb(self, name, files, architecture="amd64"):
+        work = tempfile.mkdtemp(dir=self.dir)
+        control = {"control": f"Package: {name}\nVersion: 2.0-1\nArchitecture: {architecture}\n",
+                   "postinst": f"#!/bin/sh\ntouch {self.dir}/never\n"}
+        sh("bsdtar", "-czf", work + "/control.tar.gz", "-C", self.tree(control), ".")
+        sh("bsdtar", "-cJf", work + "/data.tar.xz", "-C", self.tree(files), ".")
+        with open(work + "/debian-binary", "w", encoding="utf-8") as f:
+            f.write("2.0\n")
+        path = os.path.join(self.dir, name + ".deb")
+        sh("bsdtar", "-cf", path, "--format", "ar", "-C", work, "debian-binary", "control.tar.gz", "data.tar.xz")
+        return path
+
+    def load(self, file, **options):
+        return self.do("import_", **{"file": file, "name": None, "executable": None, **options})
+
+    def program_file(self, name, file=""):
+        return os.path.join(self.data, "armistizio/programs", name, "files", file)
+
+    def test_import_deb(self):
+        path = self.deb("tool", {
+            "opt/Tool/tool": self.program, "opt/Tool/crash-reporter": self.program,
+            "usr/bin/tool": ("/opt/Tool/tool",), "usr/share/icons/hicolor/64x64/apps/tool.png": "x",
+            "usr/share/applications/tool.desktop": "[Desktop Entry]\nName=My Tool\nExec=/usr/bin/tool %U\nIcon=tool\n"})
+        output = self.load(path)
+        self.assertIn("tool 2.0-1 (opt/Tool/tool)", output)
+        self.assertNotIn("missing", output)
+        self.assertFalse(os.path.exists(self.dir + "/never"), "install scripts never run")
+        self.assertTrue(os.path.exists(self.path("usr/lib/libshare.so.1")), "library found in the repositories")
+        self.assertEqual(os.readlink(self.program_file("tool", "usr/bin/tool")), "../../opt/Tool/tool")
+        with open(programs.menu_file("tool"), encoding="utf-8") as f:
+            menu = f.read()
+        self.assertIn("Name=My Tool (x86)\n", menu)
+        self.assertIn('run tool %U\n', menu)
+        self.assertIn("files/usr/share/icons/hicolor/64x64/apps/tool.png\n", menu)
+        self.assertEqual(self.run_program("tool")[0], 7)
+        self.assertIn("crashed", self.run_program("tool", "crash")[1])
+
+        settings = os.path.join(self.data, "armistizio/programs/tool/config/mine")
+        with open(settings, "w", encoding="utf-8"):
+            pass
+        self.assertIn("It replaces version 2.0-1", self.load(path))
+        self.assertTrue(os.path.exists(settings), "data kept when importing again")
+        self.do("install", name="two")
+        self.do("remove", name="two")
+        self.assertEqual(self.run_program("tool")[0], 7, "its libraries stay when another program goes")
+        self.do("update")
+        self.assertEqual(self.run_program("tool")[0], 7)
+        self.do("remove", name="tool")
+        self.assertEqual(self.env().state, {"packages": {}, "programs": {}})
+        self.assertEqual(os.listdir(os.path.join(self.data, "armistizio/programs")), [])
+        self.assertFalse(os.path.exists(programs.menu_file("tool")))
+        with self.assertRaisesRegex(Error, "already for ARM"):
+            self.load(self.deb("arm", {"usr/bin/arm": "x"}, "arm64"))
+
+    def test_import_archive(self):
+        files = {"Tool-1.2/tool": self.program, "Tool-1.2/lib/libshare.so.1": self.library}
+        output = self.load(self.tar("Tool-1.2-linux-x64.tar.zst", files))
+        self.assertIn("tool 1.2 (Tool-1.2/tool)", output)
+        self.assertEqual(self.env().state["packages"], {}, "it brings its library")
+        self.assertEqual(self.run_program("tool")[0], 7)
+        self.assertTrue(os.path.exists(programs.menu_file("tool")), "menu entry also without one of its own")
+        self.packages["tool"] = self.packages["one"]
+        self.assertIn("folder", self.load(self.tree(files), name="folder"))
+        # A program of the repositories with the same name is not replaced.
+        self.do("install", name="one")
+        self.assertIn("one-file is installed", self.load(self.tar("one-3.0.tar.gz", files)))
+        self.assertIn("one", self.env().programs)
+
+        several = self.tar("many.tar.gz", {"a": self.program, "b": self.program, "x.so": self.library})
+        with self.assertRaisesRegex(Error, "--executable"), mock.patch("sys.stdin", io.StringIO()):
+            self.load(several)
+        self.assertNotIn("many", self.env().programs)
+        self.assertIn("(b)", self.load(several, executable="b"))
+        with mock.patch.dict(os.environ, {"ARMISTIZIO_FRONTEND": "1"}), mock.patch("sys.stdin", io.StringIO("2\n")):
+            self.assertIn("\x1fchoose\t", self.load(several))
+
+    @unittest.skipUnless(shutil.which("mksquashfs"), "needs squashfs-tools")
+    def test_import_appimage(self):
+        folder = self.tree({
+            "AppRun": "#!/bin/sh\ntouch never\n", "usr/bin/my-tool": self.program, "usr/bin/other": self.program,
+            "tool.desktop": "[Desktop Entry]\nName=My Tool\nExec=AppRun %F\nIcon=tool\n", "tool.png": "x"})
+        image = os.path.join(self.dir, "image")
+        sh("mksquashfs", folder, image, "-quiet", "-no-progress", "-comp", "zstd")
+        runtime = bytearray(self.program)
+        runtime[8:11] = b"AI\x02"
+        path = os.path.join(self.dir, "My_Tool-4.5-x86_64.AppImage")
+        with open(image, "rb") as f, open(path, "wb") as out:
+            out.write(runtime + f.read())
+        self.assertIn("my_tool 4.5 (usr/bin/my-tool)", self.load(path))
+        with open(programs.menu_file("my_tool"), encoding="utf-8") as f:
+            self.assertIn("files/tool.png\n", f.read())
+        self.assertEqual(self.run_program("my_tool")[0], 7)
+        with open(path, "r+b") as f:
+            f.truncate(os.path.getsize(path) - 4096)
+        with self.assertRaisesRegex(Error, "damaged"):
+            self.load(path)
+        self.assertEqual(self.run_program("my_tool")[0], 7, "the old one still works")
+
+    def test_import_refused(self):
+        arm = bytearray(self.program)
+        arm[18] = 183
+        i386 = b"\x7fELF\x01\x01" + bytes(12) + b"\x03\x00"
+        good = self.tar("good.tar.gz", {"p": self.program * 50})
+        with open(good, "rb") as f:
+            half = f.read()[:200]
+        for name, content, text in (
+                ("arm", bytes(arm), "already for ARM"), ("x.exe", b"MZ" + bytes(99), "Windows"),
+                ("i386", i386, "another kind of processor"), ("text.deb", b"hello", "damaged"),
+                ("mtree.tar", b"#mtree\n./x type=file contents=/etc/passwd\n", "damaged"),
+                ("empty.AppImage", b"", "damaged"), ("half.tar.gz", half, "damaged"),
+                ("single", self.program, "single program file")):
+            path = os.path.join(self.dir, name)
+            with open(path, "wb") as f:
+                f.write(content)
+            with self.subTest(name), self.assertRaisesRegex(Error, text):
+                self.load(path)
+        for content, text in ((bytes(arm), "already for ARM"), (b"MZ" + bytes(99), "Windows"), ("x", "no x86-64 program")):
+            with self.subTest(text), self.assertRaisesRegex(Error, text):
+                self.load(self.tar("inside.tar.gz", {"bin/p": content}))
+        with self.assertRaisesRegex(Error, "cannot read"):
+            self.load(self.dir + "/absent")
+        self.assertEqual(self.env().state, {"packages": {}, "programs": {}})
+        self.assertEqual(os.listdir(os.path.join(self.data, "armistizio/programs")), [])
+
+    def test_import_hostile(self):
+        outside = os.path.join(self.dir, "outside")
+        os.mkdir(outside)
+        with open(outside + "/secret", "w", encoding="utf-8") as f:
+            f.write("x")
+        files = {"p": self.program, "absolute": (outside + "/secret",), "relative": ("../" * 12 + outside[1:],),
+                 "a": ("b",), "b": ("../../..",), "loop": ("loop",)}
+        self.load(self.tar("evil.tar.gz", files))
+        base = os.path.realpath(self.program_file("evil"))
+        for folder, folders, names in os.walk(base):
+            for name in folders + names:
+                self.assertTrue(os.path.realpath(os.path.join(folder, name)).startswith(base + "/"), name)
+        path = os.path.join(self.dir, "worse.tar")
+        with tarfile.open(path, "w") as tar:
+            for name, link in (("p", None), ("d", outside), ("d/bad", None), ("../../../../../outside/bad", None)):
+                item = tarfile.TarInfo(name)
+                if link:
+                    item.type, item.linkname = tarfile.SYMTYPE, link
+                    tar.addfile(item)
+                else:
+                    item.size, item.mode = len(self.program), 0o4755
+                    tar.addfile(item, io.BytesIO(self.program))
+        with contextlib.suppress(Error):
+            self.load(path)
+        self.assertEqual(os.listdir(outside), ["secret"])
+        for name in ("../../x", "/", "..", "a b;c"):
+            self.assertRegex(imports.identifier(name), r"^[a-z0-9][a-z0-9+_.-]*$")
+
+    def test_names(self):
+        for file, name, version in (("artcraft-launcher-0.21.3-linux-x86_64.AppImage", "artcraft-launcher", "0.21.3"),
+                                    ("Obsidian-1.8.10.AppImage", "obsidian", "1.8.10"), ("tool.tar.xz", "tool", "?"),
+                                    ("VSCode-linux-x64.tar.gz", "vscode", "?"), ("blender-4.2-linux-x64.tar.xz", "blender", "4.2")):
+            target, work = tempfile.mkdtemp(dir=self.dir), tempfile.mkdtemp(dir=self.dir)
+            with mock.patch.object(imports, "_bsdtar"):
+                self.assertEqual(imports.unpack("archive", "/x/" + file, target, work), {"name": name, "version": version})
+
+    def test_stop(self):
+        with open(self.dir + "/s.c", "w", encoding="utf-8") as f:
+            f.write('__attribute__((naked)) void _start(void) { __asm__("1: mov $34, %eax\\nsyscall\\njmp 1b"); }\n')
+        sh(*CLANG, "-static-pie", "-fPIE", "-o", self.dir + "/s", self.dir + "/s.c")
+        with open(self.dir + "/s", "rb") as f:
+            self.load(self.tar("sleeper.tar.gz", {"sleeper": f.read()}))
+        with self.assertRaisesRegex(Error, "not running"):
+            self.do("stop", name="sleeper", force=False)
+        for force in (False, True):
+            thread = threading.Thread(target=self.run_program, args=("sleeper",))
+            thread.start()
+            end = time.monotonic() + 10
+            while "sleeper" not in programs.processes(self.env()) and time.monotonic() < end:
+                time.sleep(0.05)
+            with self.assertRaisesRegex(Error, "is running"):
+                self.do("remove", name="sleeper")
+            self.do("stop", name="sleeper", force=force)
+            thread.join(10)
+            self.assertFalse(thread.is_alive())
+
+    def test_missing_requirements(self):
+        real = shutil.which
+        without = lambda *names: mock.patch("shutil.which", lambda n, *a, **k: None if n in names else real(n))  # noqa: E731
+        output = io.StringIO()
+        fixes = mock.patch.object(doctor, "FIXES", ())
+        with fixes, without("unsquashfs"), contextlib.redirect_stdout(output):
+            self.assertEqual(doctor.doctor(self.app), 0, "an optional feature is not a failure")
+        self.assertIn("squashfs-tools: needed to import AppImage files", output.getvalue())
+        self.assertRegex(output.getvalue(), r"(?m)^sudo pacman -S --needed .*squashfs-tools$")
+        with fixes, without("gpg", "gpgv", "box64"), contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(doctor.doctor(self.app), 1)
+        self.assertIn("gnupg", output.getvalue())
+        self.assertIn("ArchDroid", output.getvalue())
+        self.assertEqual(doctor.install_command(["gpg", "gpgv"]), "sudo pacman -S --needed gnupg")
+        path = os.path.join(self.dir, "x.AppImage")
+        with open(path, "wb") as f:
+            f.write(self.program[:8] + b"AI\x02" + self.program[11:] + b"hsqs" + bytes(99))
+        with mock.patch.dict(os.environ, {"PATH": self.dir}), self.assertRaisesRegex(Error, "sudo pacman -S --needed squashfs-tools$"):
+            imports._appimage(path, self.dir, "x")
+
+    def test_language(self):
+        for locale, language in (({"LC_ALL": "it_IT.UTF-8"}, "it"), ({"LC_ALL": "", "LANG": "it_IT"}, "it"),
+                                 ({"LC_ALL": "C.UTF-8", "LANGUAGE": "it"}, "en"), ({"LC_ALL": "de_DE", "LANGUAGE": ""}, "en")):
+            with mock.patch.dict(os.environ, locale):
+                self.assertEqual(i18n._("{name} is not running", name="x"),
+                                 "x non è in esecuzione" if language == "it" else "x is not running")
+        for english, italian in i18n.ITALIAN.items():
+            self.assertEqual(set(re.findall(r"{\w+}", english)), set(re.findall(r"{\w+}", italian)), english)
+
     def test_elf(self):
         self.assertEqual(elf.machine(self.top + "/p"), elf.X86_64)
         self.assertEqual(elf.needed(self.top + "/p"), ["libshare.so.1"])
@@ -304,5 +544,28 @@ class Core(unittest.TestCase):
             self.assertEqual(elf.needed(broken), [])
 
 
+def run_all():
+    """Every test in its own process, a few at a time: each has its own folders."""
+    names = unittest.TestLoader().getTestCaseNames(Core)
+    waiting, active, failed = list(names), {}, []
+    while waiting or active:
+        while waiting and len(active) < min(6, os.cpu_count() or 1):
+            name = waiting.pop(0)
+            active[name] = subprocess.Popen([sys.executable, __file__, "Core." + name], stdin=subprocess.DEVNULL,
+                                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        name, process = next(iter(active.items()))
+        output = process.communicate()[0]
+        del active[name]
+        skipped = " (skipped)" if "skipped=" in output else ""
+        print(f"{'FAIL' if process.returncode else 'ok  '} {name}{skipped}", flush=True)
+        if process.returncode:
+            failed.append(name)
+            print(output)
+    print(f"{len(names)} tests, {len(failed)} failed")
+    return 1 if failed else 0
+
+
 if __name__ == "__main__":
+    if len(sys.argv) == 1:
+        sys.exit(run_all())
     unittest.main()

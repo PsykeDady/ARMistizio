@@ -1,47 +1,100 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Read-only check of the runtime requirements."""
+"""What ARMistizio needs on this system: read-only, it never installs anything.
 
+One list for the command, the installer, the window and the messages shown
+when something is missing. The idea (feature, package, exact command) is that
+of the Dependency Advisor of AQTRunCat.
+"""
+
+import importlib.util
 import os
+import platform
+import shutil
 
-# program: (what it is for, Arch package or None when not in the repositories)
-PROGRAMS = {
-    "box64": ("runs x86-64 programs", None),
-    "pacman": ("reads the Arch x86-64 repositories", "pacman"),
-    "fakeroot": ("updates the x86-64 package lists without root", "fakeroot"),
-    "gpg": ("prepares the Arch signing keys", "gnupg"),
-    "gpgv": ("verifies package signatures", "gnupg"),
-    "bsdtar": ("extracts packages", "libarchive"),
-}
+from .i18n import _
+
 KEYRING = "/usr/share/pacman/keyrings/archlinux.gpg"
-FIXES = ("libbox64fix.so", "libredirect.so", "libgtk3fix.so", "libchromiumfix.so", "bwrap")
+KIRIGAMI = "/usr/lib/qt6/qml/org/kde/kirigami/qmldir"
+FIXES = ("libbox64fix.so", "libredirect.so", "libgtk3fix.so", "libchromiumfix.so", "libx11fix.so", "bwrap")
+# name: (what it is for, Arch package or None when not in the repositories,
+# whether nothing works without it)
+NEEDS = {
+    "box64": ("run x86-64 programs", None, True),
+    "pacman": ("read the Arch x86-64 repositories", "pacman", True),
+    "fakeroot": ("update the x86-64 package lists without root", "fakeroot", True),
+    "gpg": ("prepare the Arch signing keys", "gnupg", True),
+    "gpgv": ("verify package signatures", "gnupg", True),
+    "bsdtar": ("extract packages and archives", "libarchive", True),
+    KEYRING: ("verify package signatures", "archlinux-keyring", True),
+    "unsquashfs": ("import AppImage files", "squashfs-tools", False),
+    "PySide6": ("show the window of ARMistizio", "pyside6", False),
+    KIRIGAMI: ("show the window of ARMistizio", "kirigami", False),
+}
 
 
-def doctor(app_dir, machine, which, is_file):
-    """Print one line per requirement; return 0 when nothing is missing."""
-    missing, packages = 0, []
+def present(name):
+    if name.startswith("/"):
+        return os.path.isfile(name)
+    if name == "PySide6":
+        return importlib.util.find_spec(name) is not None
+    return shutil.which(name) is not None
 
-    def report(ok, name, text):
-        nonlocal missing
-        missing += not ok
-        print(f"  {'ok     ' if ok else 'MISSING'} {name}: {text}")
 
-    report(machine in ("aarch64", "arm64"), "ARM64 system", machine)
-    for name, (purpose, package) in PROGRAMS.items():
-        path = which(name)
-        report(bool(path), name, path or purpose)
-        if not path and package and package not in packages:
-            packages.append(package)
-    found = is_file(KEYRING)
-    report(found, "Arch Linux signing keys", KEYRING)
-    if not found:
-        packages.append("archlinux-keyring")
-    for name in FIXES:
-        path = os.path.join(app_dir, "fixes", name)
-        report(is_file(path), f"fix {name}", path)
+def missing():
+    return [name for name in NEEDS if not present(name)]
 
-    if packages:
-        print("On Arch Linux ARM: sudo pacman -S --needed " + " ".join(packages))
-    if not which("box64"):
-        print("box64 is not in the Arch Linux ARM repositories: ArchDroid builds it from its app, "
-              "or see https://github.com/ptitSeb/box64")
-    return 1 if missing else 0
+
+def install_command(names):
+    """The command to give to the user, "" when no package has what is missing."""
+    packages = sorted({NEEDS[n][1] for n in names if n in NEEDS and NEEDS[n][1]})
+    return "sudo pacman -S --needed " + " ".join(packages) if packages else ""
+
+
+def advice(name):
+    """Message for something missing just when it is needed."""
+    if name not in NEEDS:
+        return _("{program} is missing", program=name)
+    purpose, package, _required = NEEDS[name]
+    if not package:
+        return _("{program} is missing, needed to {purpose}.", program=name, purpose=_(purpose)) + "\n" + box64_advice()
+    return _("The package {package} is missing, needed to {purpose}. Install it from a terminal, then try again:\n{command}",
+             package=package, purpose=_(purpose), command=install_command([name]))
+
+
+def box64_advice():
+    return _("box64 is not in the Arch Linux ARM repositories: ArchDroid builds it from its app, "
+             "or see https://github.com/ptitSeb/box64")
+
+
+def summary(names):
+    """What is missing, by feature, and the command that installs it."""
+    if not names:
+        return _("Nothing is missing.")
+    lines = []
+    for title, required in ((_("Missing, ARMistizio cannot work without:"), True), (_("Missing, only for some features:"), False)):
+        found = [n for n in names if NEEDS[n][2] == required]
+        if found:
+            lines.append(title)
+            lines += dict.fromkeys(f"- {NEEDS[n][1] or n}: {_('needed to {purpose}', purpose=_(NEEDS[n][0]))}" for n in found)
+    if command := install_command(names):
+        lines += ["", _("Install from a terminal with:"), command]
+    if "box64" in names:
+        lines += ["", box64_advice()]
+    return "\n".join(lines)
+
+
+def doctor(app_dir):
+    """Print the state of every requirement; 1 when something essential is missing."""
+    absent = missing()
+    machine = platform.machine()
+    broken = [f for f in FIXES if not os.path.isfile(os.path.join(app_dir, "fixes", f))]
+    failed = machine not in ("aarch64", "arm64")
+    if failed:
+        print(_("This is not an ARM64 system: {machine}", machine=machine))
+    for name, (purpose, _package, _required) in NEEDS.items():
+        print(f"  {_('MISSING') if name in absent else 'ok'}  {os.path.basename(os.path.dirname(name)) if name == KIRIGAMI else name}: {_(purpose)}")
+    if broken:
+        print(_("Files of ARMistizio are missing, install it again:") + " " + ", ".join(broken))
+    print()
+    print(summary(absent))
+    return 1 if failed or broken or any(NEEDS[n][2] for n in absent) else 0

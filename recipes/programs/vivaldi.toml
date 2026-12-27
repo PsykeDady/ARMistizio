@@ -1,4 +1,5 @@
 # /usr/bin/vivaldi-stable is a shell script that only starts this.
+names = ["vivaldi-stable"]  # of the .deb package
 executable = "opt/vivaldi/vivaldi-bin"
 
 [tested]

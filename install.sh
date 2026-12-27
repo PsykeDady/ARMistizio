@@ -50,10 +50,13 @@ Installation (default):
                            DIR/bin/armistizio
                            DIR/share/armistizio/app/ (program and x86 fixes)
                            DIR/share/doc/armistizio/ (README, license)
+                           DIR/share/applications/armistizio.desktop
+                           DIR/share/icons/hicolor/scalable/apps/armistizio.svg
                            DIR/share/armistizio/app/install-manifest.txt
   --local                for the current user only, no root and no sudo:
                            ${XDG_BIN_HOME:-~/.local/bin}/armistizio
-                           ${XDG_DATA_HOME:-~/.local/share}/armistizio/app, doc/armistizio
+                           ${XDG_DATA_HOME:-~/.local/share}/armistizio/app, doc/armistizio,
+                           applications, icons (as above)
                            ${XDG_STATE_HOME:-~/.local/state}/armistizio/install-manifest.txt
                          Your shell files are never edited; if the bin directory
                          is not in PATH you get a warning.
@@ -91,10 +94,12 @@ Other options:
   -h, --help              show this help
 
 Requirements: an ARM64 system. To build: clang, lld, Python >= 3.11. To run:
-box64, pacman, fakeroot, gnupg, libarchive and the Arch Linux signing keys,
+box64, pacman, fakeroot, gnupg, libarchive, squashfs-tools (AppImage), PySide6
+and Kirigami (window) and the Arch Linux signing keys,
 checked at the end ("armistizio doctor"); a missing one does not stop the
 installation. The installer prints the exact package command when something is
-missing; it never installs packages itself. Tested on Arch Linux ARM only.
+missing; it never installs packages itself, and
+ARMistizio does the same when a feature needs one. Tested on Arch Linux ARM only.
 
 Examples:
   ./install.sh                     system-wide
@@ -613,6 +618,17 @@ print_options() {
     describe_instances
 }
 
+# A running Plasma remembers the icons it did not find: ask it to look again
+# (the signal KDE itself sends when the icon theme changes). Nothing restarts.
+refresh_icons() {
+    [[ -n ${DBUS_SESSION_BUS_ADDRESS:-} ]] && command -v dbus-send > /dev/null || return 0
+    local group
+    for group in 0 1 2 3 4 5; do
+        as_user env DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" dbus-send --session --type=signal \
+            /KIconLoader org.kde.KIconLoader.iconChanged int32:"$group" > /dev/null 2>&1 || true
+    done
+}
+
 # --- install --------------------------------------------------------------
 
 do_build() {
@@ -656,15 +672,25 @@ do_install() {
 
     # The command finds its program files by full path (bin and share may be
     # unrelated with --local).
-    python3 - "$stage/bin/armistizio" "$app_dir" <<'EOF' || die "cannot set the program directory"
+    python3 - "$stage/bin/armistizio" "$app_dir" "$stage/share/applications/armistizio.desktop" "$installed_bin" <<'EOF' || die "cannot set the program directory"
+import re
 import sys
-name, app = sys.argv[1:]
+name, app, desktop, command = sys.argv[1:]
 with open(name, encoding="utf-8") as f:
     text = f.read()
 if text.count("\nAPP_DIR = None\n") != 1:
     sys.exit("APP_DIR not found")
 with open(name, "w", encoding="utf-8") as f:
     f.write(text.replace("\nAPP_DIR = None\n", f"\nAPP_DIR = {app!r}\n"))
+# The menu may not have the command in its PATH. Quoted as the XDG desktop
+# entry specification asks.
+quoted = re.sub(r'(["`$\\])', r"\\\1", command).replace("\\", "\\\\").replace("%", "%%")
+with open(desktop, encoding="utf-8") as f:
+    text = f.read()
+if text.count("\nExec=armistizio gui %f\n") != 1:
+    sys.exit("Exec not found")
+with open(desktop, "w", encoding="utf-8") as f:
+    f.write(text.replace("\nExec=armistizio gui %f\n", f'\nExec="{quoted}" gui %f\n'))
 EOF
 
     # Destination of every staged file.
@@ -717,6 +743,8 @@ EOF
     } > "$work/manifest"
     "${SUDO[@]}" install -D -m 0644 -- "$work/manifest" "$manifest"
 
+    refresh_icons
+
     as_user "$installed_bin" --version > /dev/null || die "ARMistizio was installed, but $installed_bin does not start"
     say "Checking what ARMistizio needs to run (read-only) ..."
     if ! as_user "$installed_bin" doctor; then
@@ -755,6 +783,8 @@ do_uninstall() {
     "${SUDO[@]}" rm -f -- "$manifest"
     remove_owned_dirs "${files[@]}" "$manifest"
     remove_empty_dir "$(dirname -- "$manifest")"
+
+    refresh_icons
 
     say "ARMistizio ($scope) is uninstalled."
     if [[ -d $data_home/armistizio ]]; then

@@ -4,6 +4,7 @@
 import struct
 
 X86_64 = 62
+ARM64 = 183
 PT_LOAD, PT_DYNAMIC = 1, 2
 DT_NEEDED, DT_STRTAB = 1, 5
 
@@ -18,6 +19,30 @@ def machine(path):
     if len(head) < 20 or head[:6] != b"\x7fELF\x02\x01":
         return None
     return struct.unpack_from("<H", head, 18)[0]
+
+
+def architecture(path):
+    """What an executable file is for: "x86-64", "arm64", "other" (Linux),
+    "windows", or None when it is not an executable."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(20)
+    except OSError:
+        return None
+    if head[:2] == b"MZ":
+        return "windows"
+    if head[:4] != b"\x7fELF" or len(head) < 20:
+        return None
+    return {X86_64: "x86-64", ARM64: "arm64"}.get(machine(path), "other")
+
+
+def is_program(path):
+    """An x86-64 file that can be started: libraries have no entry point."""
+    if machine(path) != X86_64:
+        return False
+    with open(path, "rb") as f:
+        head = f.read(32)
+    return len(head) == 32 and struct.unpack_from("<Q", head, 24)[0] != 0
 
 
 def needed(path):

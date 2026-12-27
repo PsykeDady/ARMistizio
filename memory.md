@@ -1,6 +1,6 @@
 # memory.md — ARMistizio (AI operational memory)
 
-State 2026-12-26: installer and CLI (`search install run list update remove doctor`) work, tested with Geany, KDiff3, Meld, Vivaldi. GUI, import of files, `stop` not started. Formerly named GUIBox64. Scope and acceptance: `requirements.md`. Rules: `AGENTS.md`.
+State 2026-12-27 (0.5.0): installer, CLI (`gui search install import run stop list update remove recipe doctor`), import of folder/archive/.deb/AppImage and window work. Tested with Geany, KDiff3, Meld, Vivaldi, ArtCraft Launcher. Missing: Electron app, delivery through ArchDroid. Formerly named GUIBox64. Scope and acceptance: `requirements.md`. Rules: `AGENTS.md`.
 Tags: [V] verified on the tablet, [P] proposal, [U] unverified.
 
 ## Goal
@@ -17,20 +17,25 @@ GUI to import and run x86-64 **Linux** programs on ARM64 through box64, with per
 HONOR ROD2-W09, Snapdragon 8s Gen 3 (SM8635), Adreno 735, ~11 GiB RAM shared with Android 16, 4K pages, kernel 6.1. Arch Linux ARM + Plasma 6.8 (Wayland) under PRoot, no root.
 
 ## Code map
-- `install.sh`: adapted from `../AQtRunCat/install.sh` (keep its guarantees: build before touching anything, manifest, never delete user data, SIGTERM only to own exact processes, no package installs). Options: `--local --prefix= --no-build --build-dir= -U --dry-run`. Left out: autostart, plasmoid, D-Bus; menu entry/icon to add with the GUI (AQtRunCat has the Exec rewriting).
+- `install.sh`: adapted from `../AQtRunCat/install.sh` (keep its guarantees: build before touching anything, manifest, never delete user data, SIGTERM only to own exact processes, no package installs). Options: `--local --prefix= --no-build --build-dir= -U --dry-run`. Left out: autostart, plasmoid, D-Bus. Menu entry and icon in `data/`; install.sh rewrites `Exec` with the full command path and sends `KIconLoader.iconChanged` (running Plasma caches missing icons).
 - `tools/build.py`: decides what is installed (`OUT/root/{bin,share}`), compiles the fixes, freshness by source digest.
 - `src/armistizio.in`: entry script; install.sh writes `APP_DIR` in it. Version in `src/armistizio/__init__.py`.
 - `src/armistizio/environment.py`: x86 environment `~/.local/share/armistizio/x86/` (root, db, cache, state.json). pacman only lists/resolves; own download, gpgv + revoked list, bsdtar into a stage folder, move with path checks. `apply(wanted)` = make the environment exactly that package set; installing a program re-resolves ALL programs together (no mixed library ages).
-- `src/armistizio/programs.py`: recipe merge, main executable/desktop detection, menu entry, env, run, log. HOME stays the user's; XDG_*_HOME point to `programs/NAME/`. `elf.py`: NEEDED reader. `cli.py`: commands, English messages (Italian: to do with the GUI).
-- Recipes (operator's decision: name "ricette", tags shared by several programs): `recipes/default.toml` → `recipes/tags/TAG.toml` (automatic when the program uses a library in `[match]`, or named in `tags = []` of the program's recipe) → `recipes/programs/NAME.toml` (`packages`, `args`, `env`, `preload`, `[tested]`). Lists add up, later env wins. Put a correction at the widest level where it is true; each needs a `[[fix]]` with symptom/cause/solution. `[match]` takes patterns on `libraries` and `files`. `executable =` overrides the program found in the package. Scripts run through the x86 interpreter of their `#!` (`binary_of`). Tags: gtk3, qt6, python, chromium (tried with Vivaldi only). To do: electron, gtk4, personal recipes in the user's folder.
-- `tests/test_core.py`: offline, makes a signed repo; ~30 s.
+- `src/armistizio/programs.py`: recipe merge, main executable/desktop detection, menu entry, env, run, log. HOME stays the user's; XDG_*_HOME point to `programs/NAME/`. `elf.py`: NEEDED reader. `cli.py`: commands.
+- `src/armistizio/imports.py`: import, everything untrusted. Type from content, not extension (bsdtar only on known magics: its mtree format could read any file). AppImage = squashfs after the ELF part, `unsquashfs`. `clean()`: absolute links rewritten inside, links leading outside removed. `find_main()`: recipe/user → desktop Exec → name match → `Choice`. Files in `programs/NAME/files`; state entry has `imported`, `files`, `packages`, `folders` (of bundled libs). Importing again replaces files, keeps data.
+- Imported programs: `packages_for` maps needed libraries to Arch packages (`pacman -F`, 60 MB list downloaded only when needed), all from outside the program as for repository ones. Libraries opened while running are invisible: put their packages in the tag (`packages`, used for imports only).
+- `doctor.py`: single list `NEEDS` (purpose, package, essential or optional) for doctor, installer, errors (`advice()`) and window. Suggests the command, never installs (operator: same approach as AQtRunCat's Dependency Advisor). Optional missing = exit 0, no banner.
+- `ui.py`: questions/progress; with `ARMISTIZIO_FRONTEND=1` as `\x1f`-lines on stdout, answers on stdin. `gui.py`+`gui.qml`: runs the same command as child process, never changes anything itself. `i18n.py`: `_("English {x}", x=...)`, Italian dict; tests check placeholders.
+- `programs.processes()`: running programs = `/proc/PID/exe` is box64 and `ARMISTIZIO_PROGRAM`/`ROOT` in its environ (cmdline is rewritten by box64).
+- Recipes (operator's decision: name "ricette", tags shared by several programs): `recipes/default.toml` → `recipes/tags/TAG.toml` (automatic when the program uses a library in `[match]`, or named in `tags = []` of the program's recipe) → `recipes/programs/NAME.toml` (`packages`, `args`, `env`, `preload`, `[tested]`). Lists add up, later env wins. Put a correction at the widest level where it is true; each needs a `[[fix]]` with symptom/cause/solution. `[match]` takes patterns on `libraries` and `files`, and `contents` = texts inside the executable. `names = []` in a program recipe: other package names. Empty env value = variable removed. `executable =` overrides the program found in the package. Scripts run through the x86 interpreter of their `#!` (`binary_of`). Tags: gtk3, qt6, python, winit, chromium (tried with Vivaldi only). To do: electron, gtk4, personal recipes in the user's folder.
+- `tests/test_core.py`: offline, makes a signed repo; tests run in parallel, ~40 s; one: `Core.NAME`. `tests/test_gui.py [DIR]`: offscreen real clicks with a fake command, screenshots in DIR.
 - Program files: `share/armistizio/app/`. User data: rest of `~/.local/share/armistizio/`, never touched by install.sh.
 - `fixes/`: compatibility sources (see Geany case). `tests/test_install.sh [options|cycle|running|system]`: 4 parallel groups, ~12 s, temp dirs only.
 
 ## Platform constraints
 - PRoot fakes UIDs: `id -u`=1001 but `/proc/PID/status` shows the Android app UID for everyone. Compare /proc with /proc [V]. `/usr/local` is writable by the session user: no sudo needed there [V].
 - No binfmt_misc: x86 ELF cannot be executed directly; always `box64 PROGRAM`. box64 carries itself over to x86 child processes [V, Chromium children].
-- No namespaces → Chromium/Electron need `--no-sandbox`; no bwrap, Flatpak, Snap. No FUSE → AppImage must be extracted, not mounted (`squashfs-tools` in ALARM extra) [U].
+- No namespaces → Chromium/Electron need `--no-sandbox`; no bwrap, Flatpak, Snap. No FUSE → AppImage must be extracted, not mounted [V].
 - No systemd. PRoot (ptrace) makes syscalls slow.
 - No GPU buffers from KWin yet: Vulkan (Turnip) works for rendering, not for zero-copy presentation.
 - X11: Xwayland runs. Programs from the Plasma menu lacked `DISPLAY` until ArchDroid's session.sh exported it (2026-12-22; verified: Steam starts from the menu).
@@ -52,6 +57,8 @@ Wayland, page shown at ~28 s, 9 pages in a row, HTTPS, Web Audio, file dialog re
 | GPU process SIGSEGV in `vkGetInstanceProcAddr` | box64 `resolveSymbol` (wrappedvulkan.c) dereferences NULL for functions without wrapper (here `vkCmdCopyMemoryIndirectKHR`) | `chromiumfix.c`: 72 names reported as missing (headers 1.4.370 + strings of vivaldi-bin, minus `wrappedvulkan_private.h`); redo the list when box64 changes |
 | rare SIGSEGV at start in `my_mmap64` → `MmaplistName` (3 seen) | box64 `RecordEnvMappings` (tools/env.c): static buffers used before the lock, mapping used after unlock, for DynaCache | `BOX64_DYNACACHE=0` in default.toml |
 
+Import [V 2026-12-27]: official .deb and folder `~/vivaldi-x86` import, start and load a page (title read over the debugging port) in a virtual KWin. OPEN: intermittent abort at start, `malloc(): corrupted top size`, 3 seen, all on the folder import (same binary and packages as the .deb); then 0 in 12 starts of 30 s (6 each). Cause unknown.
+
 GPU [V 2026-12-27]: `--use-gl=angle --use-angle=vulkan` on Wayland → "Turnip Adreno 735", WebGL works (11 fps with a heavy 720p shader). It does NOT speed up the rest: Chromium still composes pages on the CPU on Wayland (needs dma-buf), and KWin too. Measured with / without GPU: scroll 17.5 / 18.9 fps; VP8 1080p30 dropped 162 of 241 / 179 of 249 frames. No hardware video decoding (VAAPI needs /dev/dri).
 - Dead ends: `--use-angle=gl-egl` + zink (no EGL display); `--ozone-platform=x11` crashes: libxcb replies are native memory freed by Chromium and by its Qt theme (tried covering xcb_wait/poll/typed replies and `--ui-toolkit=gtk`: still SIGTRAP).
 - Real improvement needs GPU buffers in the KWin of ArchDroid. Untried: lower page scale, `h264ify`-like lower resolutions.
@@ -63,6 +70,11 @@ Harmless log lines: `CPUID command 80000021 unsupported`, `Failed to initialize 
 Crash markers: SIGSEGV, SIGILL, SIGTRAP / "Trace/breakpoint", rc 132/133/139.
 
 Test runs over ADB: run as the session user (`runuser -u USER`) with the session's `XDG_RUNTIME_DIR`, `WAYLAND_DISPLAY`, `DBUS_SESSION_BUS_ADDRESS`; another uid is refused by D-Bus.
+
+## Case study: ArtCraft Launcher 0.21.3 AppImage (Rust, winit/egui) [V 2026-12-27]
+Imported in a fresh environment (7 s), window at <14 s, catalogue loads, wgpu on Turnip Vulkan, `stop` works (X11). It also has a native ARM build.
+- No window on X11: x11-dl needs every libX11 function; box64 lacks Xcms*, XESet*, XGetPixel... → `fixes/x11fix.c` (dlsym). No window on Wayland: raw `ppoll` syscall (271) unsupported in box64 → X11.
+- AppRun is a shell script: never run; its x86 child could not start without binfmt anyway.
 
 ## Case study: Geany 2.1-2 x86-64 from Arch repos [V 2026-12-26]
 Tested on the tablet, 30 s runs. X11: window with `prova.c` open at ~6 s, no crash. Wayland: alive 30 s, window not seen by any check. Also OK on X11: typing, saving, menus, View options, open/preferences/find dialogs, close. Not tested: keyboard shortcuts, plugins, printing, long use.
@@ -90,15 +102,7 @@ Tested on the tablet, 30 s runs. X11: window with `prova.c` open at ~6 s, no cra
 - Meld 3.24.1-1 [V]: needs `tags = ["gtk3"]` (GTK loaded by Python). ~20 s until ready: until then text is pale and not editable (its worker process starts slowly). Single instance over D-Bus: parallel tests need `dbus-run-session`, which is slower.
 - breeze icons are excluded at extraction (tens of thousands of files, very slow under PRoot).
 
-## Design [P]
-- Python + PySide6 + Kirigami; in ALARM repos 2026-12-22: pyside6 6.12.1, kirigami 6.33, squashfs-tools, libarchive, patchelf, python-pyelftools, clang, lld 23.1.
-- Core (import, detect, recipe, launch, log) as a library + CLI, GUI on top: testable without a display.
-- Import: read ELF header (e_machine 62 = x86-64), `.deb`/tar via libarchive, AppImage via unsquashfs. Never run maintainer scripts.
-- Detection: Electron = `resources/app.asar` or `chrome_100_percent.pak` + ELECTRON strings; Chromium = `*.pak` + `icudtl.dat`.
-- Recipe = data (TOML): match rules, env, args, fixes, tested versions/devices. No arbitrary shell.
-- Per-program dir: program, data, log; generated `.desktop` in `~/.local/share/applications`.
-
 ## Next steps
-1. Operator tries the four programs in daily use; open decisions in `requirements.md` §7.
-2. Import of files (.deb, tar, AppImage), an Electron app; then GUI; then delivery through ArchDroid. SuperTuxKart later.
-3. Offered, waiting for the operator: report of the box64 bugs (thread_atexit, XDeqAsyncHandler, AVX2, Vulkan resolveSymbol, RecordEnvMappings race).
+1. Operator installs 0.5.0 (AppImage needs `squashfs-tools`) and tries the window with the finger.
+2. An Electron app (tag to write; `chromium` matches those with chrome_crashpad_handler); delivery through ArchDroid. SuperTuxKart later. Open decisions: `requirements.md` §7.
+3. Offered, waiting for the operator: report of the box64 bugs (thread_atexit, XDeqAsyncHandler, AVX2, Vulkan resolveSymbol, RecordEnvMappings race, missing libX11 functions, ppoll syscall).

@@ -1,0 +1,5 @@
+# The winit tag is enough.
+[tested]
+version = "0.21.3"
+device = "HONOR ROD2-W09, Arch Linux ARM under PRoot, box64 0.4.4"
+result = "imported from the AppImage: the window opens in seconds, the catalogue and its images load, the GPU is used, closing works (X11); installing its apps, clipboard, clicking and long use not tried. An ARM version exists: prefer it"

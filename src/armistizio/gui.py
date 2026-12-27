@@ -1,0 +1,318 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Window of ARMistizio (PySide6 and Kirigami).
+
+Changes are made by the same command used in a terminal, run as a child
+process: the window only shows its messages and answers its questions (ui.py).
+"""
+
+import os
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+from PySide6.QtCore import Property, QObject, QProcess, QProcessEnvironment, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QIcon
+from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQuickControls2 import QQuickStyle
+from PySide6.QtWidgets import QApplication
+
+from . import doctor, programs
+from .environment import Environment, Error
+from .i18n import _
+from .ui import MARK
+
+LOG_SHOWN = 64 << 10
+# box64 needs some seconds before the program shows a window.
+STARTING = 8
+
+
+class Backend(QObject):
+    changed = Signal()
+    workChanged = Signal()
+    resultsChanged = Signal()
+    confirmRequested = Signal(str, str)         # question, details
+    choiceRequested = Signal(str, list)         # question, options
+    finished = Signal(bool, str)                # success, text
+    message = Signal(str, str)                  # title, text
+    forceRequested = Signal(str, str)           # program, question
+
+    def __init__(self, env, app_dir, command):
+        super().__init__()
+        self.env, self.app_dir, self.command = env, app_dir, command
+        self._programs, self._results = [], []
+        self._work = self._status = self._output = self._buffer = ""
+        self._progress = -1.0
+        self._kind = ""
+        self.process = None
+        self.started = {}   # program: (process, its messages, start time)
+        self.stopping = {}  # program: when to offer to end it
+        self.running = {}
+        self.timer = QTimer(self, interval=2000)
+        self.timer.timeout.connect(self.poll)
+        self.timer.start()
+        self.reload()
+
+    # --- what the window shows ---------------------------------------------
+
+    programs = Property(list, lambda self: self._programs, notify=changed)
+    results = Property(list, lambda self: self._results, notify=resultsChanged)
+    busy = Property(bool, lambda self: self.process is not None, notify=workChanged)
+    work = Property(str, lambda self: self._work, notify=workChanged)
+    status = Property(str, lambda self: self._status, notify=workChanged)
+    progress = Property(float, lambda self: self._progress, notify=workChanged)
+
+    @Slot(str, result=str)
+    def tr_(self, text):
+        return _(text)
+
+    def reload(self):
+        """Read the state again and rebuild the list."""
+        try:
+            self.env = Environment(self.env.data)
+        except Error as e:
+            self.message.emit(_("Something went wrong"), str(e))
+            return
+        self.info = {}
+        for name, program in self.env.programs.items():
+            entry = programs.read_desktop(programs.menu_file(name))
+            icon = entry.get("Icon", "application-x-executable")
+            try:
+                tested = programs.load_recipe(self.app_dir, name)["tested"]
+            except Error:
+                tested = None
+            self.info[name] = {
+                "name": name, "title": programs.title_of(self.env, name),
+                "version": programs.version_of(self.env, name),
+                "icon": QUrl.fromLocalFile(icon).toString() if icon.startswith("/") else icon,
+                "imported": bool(program.get("imported")),
+                "tested": tested["result"] if tested else ""}
+        self.running = None
+        self.poll()
+
+    @Slot()
+    def poll(self):
+        for name, (process, output, _begin) in list(self.started.items()):
+            if process.poll() is not None:
+                del self.started[name]
+                output.seek(0)
+                text = output.read().decode(errors="replace").strip()
+                output.close()
+                if text and process.returncode and name not in self.stopping:
+                    self.message.emit(self.info.get(name, {}).get("title", name), text)
+        running = programs.processes(self.env)
+        for name, limit in list(self.stopping.items()):
+            if name not in running:
+                del self.stopping[name]
+            elif time.monotonic() > limit:
+                del self.stopping[name]
+                self.forceRequested.emit(name, _("{name} did not close. End it now? Unsaved work is lost.", name=name))
+        states = {name: "starting" if name in self.started and time.monotonic() - self.started[name][2] < STARTING
+                  else "running" if name in running or name in self.started else "" for name in self.info}
+        if states != self.running:
+            self.running = states
+            self._programs = sorted(({**info, "state": states[name]} for name, info in self.info.items()),
+                                    key=lambda p: p["title"].lower())
+            self.changed.emit()
+
+    @Slot(str, result=str)
+    def log(self, name):
+        try:
+            with open(os.path.join(programs.folder(self.env, name), "log.txt"), "rb") as f:
+                f.seek(max(0, os.fstat(f.fileno()).st_size - LOG_SHOWN))
+                return f.read().decode(errors="replace").strip()
+        except OSError:
+            return _("No log yet: start the program first.")
+
+    @Slot(str, result=str)
+    def recipe(self, name):
+        if name not in self.env.programs:
+            return ""
+        try:
+            recipe = programs.recipe_of(self.env, self.app_dir, name)
+        except Error as e:
+            return str(e)
+        lines = [_("Recipes:") + " " + ", ".join(["default", *recipe["tags"]])]
+        lines.append(_("Tested: {version} on {device}: {result}.", **recipe["tested"]) if recipe["tested"]
+                     else _("Nobody has recorded a test of this program: it may not work."))
+        for fix in recipe["fix"]:
+            lines.append(f"\n• {fix['symptom']}\n{_('cause:')} {fix['cause']}\n{_('solution:')} {fix['solution']}")
+        return "\n".join(lines)
+
+    @Slot(result=str)
+    def check(self):
+        return doctor.summary(doctor.missing())
+
+    @Slot(result=bool)
+    def blocked(self):
+        """Whether something essential is missing."""
+        return any(doctor.NEEDS[name][2] for name in doctor.missing())
+
+    @Slot(str, result=str)
+    def commandIn(self, text):
+        """The install command in a message, for the button that copies it."""
+        found = re.search(r"^sudo pacman -S --needed .+$", text, re.M)
+        return found[0] if found else ""
+
+    @Slot(str)
+    def copy(self, text):
+        QApplication.clipboard().setText(text)
+
+    # --- programs ------------------------------------------------------------
+
+    @Slot(str)
+    def start(self, name):
+        output = tempfile.TemporaryFile()
+        # On its own: the program stays open when this window is closed.
+        process = subprocess.Popen([sys.executable, self.command, "run", name], stdin=subprocess.DEVNULL,
+                                   stdout=output, stderr=output, start_new_session=True,
+                                   env={**os.environ, "ARMISTIZIO_FRONTEND": "1"})
+        self.started[name] = (process, output, time.monotonic())
+        self.poll()
+
+    @Slot(str, bool)
+    def stop(self, name, force):
+        for pid in programs.processes(self.env).get(name, []):
+            try:
+                os.kill(pid, signal.SIGKILL if force else signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        self.stopping[name] = time.monotonic() + 10
+        self.poll()
+
+    # --- changes ---------------------------------------------------------------
+
+    @Slot(str)
+    def search(self, text):
+        if text.split():
+            self.execute(_("Search"), "search", "--", *text.split())
+
+    @Slot(str)
+    def install(self, name):
+        self.execute(_("Install") + " " + name, "install", name)
+
+    @Slot(QUrl)
+    def importUrl(self, url):
+        if url.isLocalFile():
+            path = url.toLocalFile().rstrip("/")
+            self.execute(_("Import") + " " + os.path.basename(path), "import", "--", path)
+        else:
+            self.message.emit(_("Import"), _("Only local files can be imported."))
+
+    @Slot(str)
+    def remove(self, name):
+        self.execute(_("Remove") + " " + name, "remove", name)
+
+    @Slot()
+    def update(self):
+        self.execute(_("Update all"), "update")
+
+    def execute(self, title, *arguments):
+        if self.process:
+            self.message.emit(title, _("Another operation is in progress: wait for it to finish."))
+            return
+        self._work, self._kind = title, arguments[0]
+        self._status, self._output, self._buffer, self._progress = _("Working ..."), "", "", -1.0
+        self.process = QProcess(self)
+        environment = QProcessEnvironment.systemEnvironment()
+        environment.insert("ARMISTIZIO_FRONTEND", "1")
+        environment.insert("PYTHONUNBUFFERED", "1")
+        self.process.setProcessEnvironment(environment)
+        self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self.process.readyReadStandardOutput.connect(self.read)
+        self.process.finished.connect(self.end)
+        self.process.start(sys.executable, [self.command, *arguments])
+        self.workChanged.emit()
+
+    @Slot()
+    def read(self):
+        # Whole lines only: a character may be split between two readings.
+        self._pending = getattr(self, "_pending", b"") + bytes(self.process.readAllStandardOutput())
+        *lines, self._pending = self._pending.split(b"\n")
+        for line in lines:
+            self.line(line.decode(errors="replace"))
+
+    def line(self, line):
+        if not line.startswith(MARK):
+            self._output += line + "\n"
+            if line.strip():
+                self._status = line.strip()
+                self.workChanged.emit()
+            return
+        kind, *parts = line[1:].split("\t")
+        if kind == "progress":
+            self._status = f"{parts[0]}: {parts[1]}/{parts[2]}"
+            self._progress = int(parts[1]) / max(1, int(parts[2]))
+            self.workChanged.emit()
+        elif kind == "confirm":
+            self.confirmRequested.emit(parts[0], self._output.strip())
+        elif kind == "choose":
+            self.choiceRequested.emit(parts[0], parts[1:])
+
+    @Slot(str)
+    def answer(self, text):
+        if self.process:
+            self.declined = text == "n"
+            self.process.write(text.encode() + b"\n")
+
+    @Slot()
+    def cancel(self):
+        if self.process:
+            self.declined = True
+            os.kill(self.process.processId(), signal.SIGINT)
+
+    def end(self, code, _status):
+        self.read()
+        rest, self._pending = getattr(self, "_pending", b""), b""
+        if rest:
+            self.line(rest.decode(errors="replace"))
+        kind, output = self._kind, self._output.strip()
+        self.process.deleteLater()
+        self.process = None
+        declined, self.declined = getattr(self, "declined", False), False
+        self.workChanged.emit()
+        if kind == "search" and (code == 0 or output.endswith(_("Nothing found."))):
+            self.show_results(output)
+            return
+        self.reload()
+        if not declined:
+            self.finished.emit(code == 0, output)
+
+    def show_results(self, output):
+        results, lines = [], output.splitlines()
+        for title, text in zip(lines, lines[1:]):
+            if text.startswith("    ") and not title.startswith(" "):
+                name, version = title.split()[:2]
+                results.append({"name": name, "version": version, "text": text.strip(),
+                                "installed": name in self.env.programs})
+        self._results = results[::-1][:200]  # the best matches are the last
+        self.resultsChanged.emit()
+
+
+def main(env, app_dir, command, file=None):
+    os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "org.kde.desktop")
+    app = QApplication([command])  # the Plasma style needs more than QGuiApplication
+    app.setApplicationName("armistizio")
+    app.setApplicationDisplayName("ARMistizio")
+    app.setDesktopFileName("armistizio")
+    app.setWindowIcon(QIcon.fromTheme("armistizio"))
+    QQuickStyle.setFallbackStyle("Fusion")
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    backend = Backend(env, app_dir, command)
+    engine = QQmlApplicationEngine()
+    engine.setInitialProperties({"backend": backend})
+    engine.load(QUrl.fromLocalFile(os.path.join(os.path.dirname(os.path.realpath(__file__)), "gui.qml")))
+    if not engine.rootObjects():
+        return 1
+    if file:
+        QTimer.singleShot(0, lambda: backend.importUrl(QUrl.fromLocalFile(os.path.abspath(file))))
+    code = app.exec()
+    if backend.process:  # a change in progress: let it undo and stop
+        backend.process.finished.disconnect()
+        os.kill(backend.process.processId(), signal.SIGINT)
+        backend.process.waitForFinished(20000)
+    del engine
+    return code

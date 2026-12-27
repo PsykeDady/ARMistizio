@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* If an absolute /usr path is missing on the host but exists in the x86
-   environment ($ARMISTIZIO_ROOT), use the latter. Reads only. */
+/* If an absolute /usr or /opt path is missing on the host but exists in the
+   folder of an imported program ($ARMISTIZIO_FILES) or in the x86 environment
+   ($ARMISTIZIO_ROOT), use the latter. Reads only. */
 typedef __SIZE_TYPE__ size_t;
 extern char *getenv(const char *);
 extern void *dlsym(void *, const char *);
@@ -17,13 +18,21 @@ static const char *join(const char *r, const char *p, char *b) {
     b[n] = 0;
     return b;
 }
+static int movable(const char *p) {
+    return p && p[0] == '/' && ((p[1] == 'u' && p[2] == 's' && p[3] == 'r' && p[4] == '/')
+                                || (p[1] == 'o' && p[2] == 'p' && p[3] == 't' && p[4] == '/'));
+}
+/* The path inside one of the two folders, if it exists there; else 0. */
+static const char *inside(const char *p, char *b) {
+    const char *r = getenv("ARMISTIZIO_FILES");
+    if (r && join(r, p, b) && sys_access(b) == 0) return b;
+    r = getenv("ARMISTIZIO_ROOT");
+    return r && join(r, p, b) && sys_access(b) == 0 ? b : 0;
+}
 static const char *fix(const char *p, char *b) {
-    if (!p || p[0]!='/' || p[1]!='u' || p[2]!='s' || p[3]!='r' || p[4]!='/') return p;
-    if (sys_access(p) == 0) return p;
-    const char *r = getenv("ARMISTIZIO_ROOT");
-    if (!r) return p;
-    if (!join(r, p, b)) return p;
-    return sys_access(b) == 0 ? b : p;
+    if (!movable(p) || sys_access(p) == 0) return p;
+    const char *found = inside(p, b);
+    return found ? found : p;
 }
 #define GET(name, T) static T f; if (!f) f = (T)dlsym(NEXT, #name); char b[4096]
 #define P1(R, name) R name(const char *p) { typedef R (*T)(const char *); GET(name, T); return f(fix(p, b)); }
@@ -42,11 +51,8 @@ P2(int, access, int) P1(void *, opendir)
 char *bindtextdomain(const char *domain, const char *p) {
     typedef char *(*T)(const char *, const char *);
     GET(bindtextdomain, T);
-    const char *r = getenv("ARMISTIZIO_ROOT");
-    if (r && p && p[0] == '/' && p[1] == 'u' && p[2] == 's' && p[3] == 'r' && p[4] == '/') {
-        const char *inside = join(r, p, b);
-        if (inside && sys_access(inside) == 0) p = inside;
-    }
+    const char *found = movable(p) ? inside(p, b) : 0;
+    if (found) p = found;
     return f(domain, p);
 }
 int statx(int d, const char *p, int fl, unsigned m, void *s) { typedef int (*T)(int, const char *, int, unsigned, void *); GET(statx, T); return f(d, fix(p, b), fl, m, s); }

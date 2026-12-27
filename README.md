@@ -3,9 +3,9 @@
 Esegue programmi **Linux x86-64** su computer e tablet **ARM64**, tramite un
 *runner*: per ora [box64](https://github.com/ptitSeb/box64).
 
-**Stato: in sviluppo (0.4.0).** C'è il comando da terminale; l'interfaccia
-grafica non c'è ancora: vedi [requirements.md](requirements.md). Programmi
-provati finora: Geany, KDiff3, Meld e Vivaldi.
+**Stato: in sviluppo (0.5.0).** Ci sono la finestra e il comando da terminale;
+per ciò che manca vedi [requirements.md](requirements.md). Programmi provati
+finora: Geany, KDiff3, Meld, Vivaldi e ArtCraft Launcher.
 
 > I programmi x86 girano con i permessi dell'utente e **senza isolamento**.
 > Vivaldi parte senza la sua sandbox, che su Android senza root non può
@@ -13,10 +13,19 @@ provati finora: Geany, KDiff3, Meld e Vivaldi.
 
 ## Uso
 
+Apri **ARMistizio** dal menu e trascina nella finestra un programma per PC
+(`.deb`, AppImage, archivio `.tar`/`.zip` o cartella), oppure cercalo nei
+repository. Gli script di installazione contenuti nei file non vengono eseguiti.
+
+Le stesse cose da terminale:
+
 ```bash
+armistizio gui              # apre la finestra
+armistizio import FILE      # importa un file o una cartella; di nuovo: lo sostituisce
 armistizio search editor    # cerca nei repository ufficiali Arch x86-64
 armistizio install geany    # installa, con le librerie necessarie
 armistizio run geany        # avvia (oppure dal menu: "Geany (x86)")
+armistizio stop geany       # chiude (--force: termina subito)
 armistizio list
 armistizio update           # aggiorna programmi e librerie
 armistizio remove geany     # mostra cosa cancella e chiede conferma
@@ -43,13 +52,20 @@ Per compilare servono `clang`, `lld` e Python 3.11 o successivo; se manca
 qualcosa, l'installer indica il comando da usare. La disinstallazione rimuove
 solo i file installati: i dati in `~/.local/share/armistizio` restano.
 
-Test: `bash tests/test_install.sh` e `python3 tests/test_core.py`
+Per la finestra servono `pyside6` e `kirigami`, per le AppImage
+`squashfs-tools`. Quando manca qualcosa ARMistizio dice a cosa serve e il comando
+per installarlo, senza installare nulla da solo; il controllo completo è in
+**Controllo del sistema** nel menu della finestra, o `armistizio doctor`.
+
+Test: `bash tests/test_install.sh`, `python3 tests/test_core.py` e
+`python3 tests/test_gui.py`
 
 ## Crediti
 
 - [box64](https://github.com/ptitSeb/box64) (ptitSeb): il runner. Non è incluso.
 - [AQTRunCat](https://github.com/PsykeDady/AQTRunCat) (PsykeDady, Apache-2.0):
-  struttura e parti di codice di `install.sh` e dei suoi test, adattate.
+  struttura e parti di codice di `install.sh` e dei suoi test, adattate; idea del
+  controllo delle dipendenze per funzione.
 
 ## Licenza
 

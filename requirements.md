@@ -1,6 +1,6 @@
 # ARMistizio — Requisiti
 
-Stato: **progettazione e prove**, comando da terminale funzionante con Geany, KDiff3, Meld e Vivaldi, interfaccia grafica non iniziata (26/12/2026).
+Stato: **in sviluppo**, comando da terminale, importazione da file e finestra funzionanti; manca la distribuzione tramite ArchDroid (27/12/2026).
 
 **Runner:** programma che avvia il software x86. Per ora solo box64.
 
@@ -89,13 +89,13 @@ Priorità: **M** = prima versione, **S** = subito dopo, **F** = futuro.
 
 ## 6. Prima versione: criteri di accettazione
 
-- [ ] Vivaldi x86-64 si importa da cartella e da `.deb`, si avvia dal menu e apre una pagina web.
+- [ ] Vivaldi x86-64 si importa da cartella e da `.deb`, si avvia dal menu e apre una pagina web. (Fatto tranne l'avvio dal menu; crash saltuario all'avvio da capire.)
 - [ ] Un'app Electron x86-64 si importa e si avvia.
 - [x] Geany (GTK) e KDiff3 (Qt) x86-64 si installano dal catalogo e si avviano.
-- [ ] Un'AppImage si importa senza FUSE.
-- [ ] Un file ARM64, uno Windows e uno danneggiato vengono rifiutati con un messaggio comprensibile.
-- [ ] Un crash provocato produce un log e un messaggio leggibile.
-- [ ] La rimozione elimina cartella e voce di menu, e nient'altro.
+- [x] Un'AppImage si importa senza FUSE (ArtCraft Launcher).
+- [x] Un file ARM64, uno Windows e uno danneggiato vengono rifiutati con un messaggio comprensibile.
+- [x] Un crash provocato produce un log e un messaggio leggibile.
+- [x] La rimozione elimina cartella e voce di menu, e nient'altro.
 - [ ] Tutto verificato sul tablet, partendo da un'installazione pulita.
 
 ## 7. Decisioni aperte
@@ -104,7 +104,7 @@ Priorità: **M** = prima versione, **S** = subito dopo, **F** = futuro.
 |---|---|---|
 | Nome | ARMistizio (prima GUIBox64) | deciso il 26/12/2026 |
 | Linguaggio | Python | deciso il 26/12/2026 |
-| Interfaccia | PySide6 + Kirigami | da confermare |
+| Interfaccia | PySide6 + Kirigami | deciso il 27/12/2026 |
 | Formato delle ricette | TOML (lettura inclusa in Python) | da confermare |
 | Cartella dei dati | `~/.local/share/armistizio/` | da confermare |
 | Distribuzione | casella in ArchDroid, insieme a box64 | da confermare |

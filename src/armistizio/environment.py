@@ -13,11 +13,13 @@ import os
 import shutil
 import stat
 import subprocess
-import sys
 import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+
+from .doctor import advice
+from .i18n import _
 
 MIRROR = "https://geo.mirror.pkgbuild.com"
 KEYRING = "/usr/share/pacman/keyrings/archlinux.gpg"
@@ -29,6 +31,11 @@ LISTS_MAX_AGE = 24 * 3600
 UNUSED = ("usr/include/", "usr/share/man/", "usr/share/info/", "usr/share/gtk-doc/",
           "usr/share/gir-1.0/", "usr/share/vala/", "usr/lib/pkgconfig/", "usr/share/pkgconfig/",
           "usr/lib/cmake/", "usr/share/icons/breeze/", "usr/share/icons/breeze-dark/")
+
+
+# Given by the ARM system through box64, always.
+NATIVE = {"libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0", "librt.so.1", "libutil.so.1", "libresolv.so.2"}
+FILES_MAX_AGE = 30 * 24 * 3600
 
 
 class Error(Exception):
@@ -56,7 +63,7 @@ class Environment:
         except FileNotFoundError:
             self.state = {"packages": {}, "programs": {}}
         except ValueError as e:
-            raise Error(f"{self.state_file} is damaged ({e}); nothing was changed") from e
+            raise Error(_("{file} is damaged ({reason}); nothing was changed", file=self.state_file, reason=e)) from e
 
     @property
     def programs(self):
@@ -78,7 +85,7 @@ class Environment:
             try:
                 fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                raise Error("another ARMistizio is changing the x86 environment; wait for it to finish") from None
+                raise Error(_("another ARMistizio is changing the x86 environment; wait for it to finish")) from None
             self.__init__(self.data, self.mirror, self.keyring, self.revoked)
             yield
 
@@ -92,7 +99,7 @@ class Environment:
             return subprocess.run(command, capture_output=True, text=True, check=False,
                                   env={**os.environ, "LC_ALL": "C.UTF-8"})
         except FileNotFoundError as e:
-            raise Error(f'{e.filename} is missing; see "armistizio doctor"') from e
+            raise Error(advice(e.filename)) from e
 
     def refresh(self, force=False):
         """Update the package lists when they are missing or old."""
@@ -119,10 +126,10 @@ Server = {self.mirror}/$repo/os/$arch
         with contextlib.suppress(FileNotFoundError):
             if not force and 0 <= time.time() - os.stat(stamp).st_mtime < LISTS_MAX_AGE:
                 return
-        print("Updating the x86-64 package lists ...", flush=True)
+        print(_("Updating the x86-64 package lists ..."), flush=True)
         result = self._pacman("-Sy", "--noconfirm", root=True)
         if result.returncode:
-            raise Error("cannot update the package lists:\n" + result.stderr.strip())
+            raise Error(_("cannot update the package lists:") + "\n" + result.stderr.strip())
         with open(stamp, "w", encoding="utf-8"):
             pass
 
@@ -144,7 +151,7 @@ Server = {self.mirror}/$repo/os/$arch
             return {}
         result = self._pacman("-Sp", "--noconfirm", "--print-format", "%n\t%v\t%s\t%l", "--", *targets)
         if result.returncode:
-            raise Error(result.stderr.strip() or "pacman cannot resolve the dependencies")
+            raise Error(result.stderr.strip() or _("pacman cannot resolve the dependencies"))
         packages = {}
         for line in result.stdout.splitlines():
             if line.count("\t") == 3:
@@ -152,6 +159,40 @@ Server = {self.mirror}/$repo/os/$arch
                 if name in targets or name not in skip:
                     packages[name] = Package(name, version, int(size), url)
         return packages
+
+    def owners(self, libraries):
+        """{library: package} for the libraries that some package provides."""
+        found = {}
+        for name, package in self.state["packages"].items():
+            for file in package["files"]:
+                if file.startswith("usr/lib/") and file[8:] in libraries:
+                    found[file[8:]] = name
+        for library, name in (("libgcc_s.so.1", "libgcc"), ("libstdc++.so.6", "libstdc++")):
+            if library in libraries:
+                found[library] = name
+        unknown = sorted(set(libraries) - set(found) - NATIVE)
+        if not unknown:
+            return found
+        lists = os.path.join(self.base, "db/sync/extra.files")
+        try:
+            old = not 0 <= time.time() - os.stat(lists).st_mtime < FILES_MAX_AGE
+        except FileNotFoundError:
+            old = True
+        if old:
+            print(_("Downloading the list of the files of every package (about 60 MB) ..."), flush=True)
+            result = self._pacman("-Fy", "--noconfirm", root=True)
+            if result.returncode:
+                raise Error(_("cannot update the package lists:") + "\n" + result.stderr.strip())
+            os.utime(lists)
+        result = self._pacman("-F", "--machinereadable", "--", *("usr/lib/" + n for n in unknown))
+        choices = {}
+        for line in result.stdout.splitlines():
+            parts = line.split("\0")
+            if len(parts) == 4:
+                choices.setdefault(os.path.basename(parts[3]), []).append(parts[1])
+        for library, names in choices.items():
+            found[library] = min(names, key=lambda n: (n not in self.state["packages"], len(n), n))
+        return found
 
     # --- download and verification ------------------------------------------
 
@@ -169,14 +210,13 @@ Server = {self.mirror}/$repo/os/$arch
                 return
             except urllib.error.HTTPError as e:
                 if e.code == 404:
-                    raise Error(f"{url} is no longer available: the package lists are old, "
-                                'run "armistizio update" and try again') from e
+                    raise Error(_('{url} is no longer available: the package lists are old, run "armistizio update" and try again', url=url)) from e
                 error = e
             except OSError as e:
                 error = e
             if attempt < 3:
                 time.sleep(attempt)
-        raise Error(f"cannot download {url}: {error}")
+        raise Error(_("cannot download {url}: {reason}", url=url, reason=error))
 
     def _verify(self, path, keyring, revoked):
         """Require a valid signature by a key of the Arch keyring that is not revoked."""
@@ -191,16 +231,17 @@ Server = {self.mirror}/$repo/os/$arch
         if not good or bad or signers & revoked:
             for name in (path, path + ".sig"):
                 os.remove(name)
-            hint = " (unknown key: update the archlinux-keyring package)" if "NO_PUBKEY" in words else ""
-            raise Error(f"the signature of {os.path.basename(path)} is not valid{hint}; it was discarded")
+            hint = " " + _("(unknown key: update the archlinux-keyring package)") if "NO_PUBKEY" in words else ""
+            raise Error(_("the signature of {file} is not valid; it was discarded", file=os.path.basename(path)) + hint)
 
     def download(self, packages):
         """Download and verify every package before anything is changed."""
+        from .ui import progress  # not at the top: it uses Error
         keyring = os.path.join(self.base, "keyring.gpg")
         result = subprocess.run(["gpg", "--homedir", os.path.join(self.base, "gnupg"), "--batch", "--yes",
                                  "--dearmor", "-o", keyring, self.keyring], capture_output=True, text=True, check=False)
         if result.returncode:
-            raise Error("cannot read the Arch Linux signing keys:\n" + result.stderr.strip())
+            raise Error(_("cannot read the Arch Linux signing keys:") + "\n" + result.stderr.strip())
         with open(self.revoked, encoding="utf-8") as f:
             revoked = {line.strip().split(":")[0] for line in f if line.strip()}
         done = 0
@@ -217,13 +258,10 @@ Server = {self.mirror}/$repo/os/$arch
                 for job in jobs:
                     job.result()
                     done += 1
-                    if sys.stdout.isatty():
-                        print(f"\rDownloaded and verified: {done}/{len(jobs)}", end="", flush=True)
+                    progress(_("Downloaded and verified"), done, len(jobs))
             except BaseException:
                 pool.shutdown(cancel_futures=True)
                 raise
-            finally:
-                print(f"\rDownloaded and verified: {done}/{len(jobs)}", flush=True)
 
     # --- files -----------------------------------------------------------------
 
