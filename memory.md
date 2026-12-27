@@ -95,6 +95,7 @@ Tested on the tablet, 30 s runs. X11: window with `prova.c` open at ~6 s, no cra
 - Geany may hang, segfault or corrupt memory on SIGTERM: use `timeout -k`; to judge crashes stop it with SIGKILL or WM_DELETE_WINDOW.
 - box64 0.4.4 bugs behind the crashes (both also in its main branch, 2026-12-26; not reported upstream yet), fixed by `fixes/box64fix.c` [V]: (1) `__cxa_thread_atexit_impl` appends to a list shared by all threads without lock (`src/tools/cleanup.c`), glycin threads corrupt the heap: `free(): invalid next size`; (2, `fixes/gtk3fix.c`) `my__XDeqAsyncHandler` wraps its Display argument as a callback: SIGSEGV when GTK 3 menus are used. Before: crash within 1-9 menus, 3/3; after: 126 menus, 0 crashes.
 - "Missing library" is rarely the cause of a crash: rerun with `BOX64_SHOWSEGV=1 BOX64_SHOWBT=1`, read `EmulatedBT`, then box64's wrapper source.
+- NEVER start `kwin_wayland --virtual` (or other KDE parts) with the user's config: it overwrote `kwinrc` `[Xwayland] Scale`, `kwinoutputconfig.json`, and kded then set GTK/xsettings to scale 1: every GTK/X11 program tiny (2026-12-27, repaired). Use a private `XDG_CONFIG_HOME` AND a private bus (`dbus-run-session`).
 - GUI tests without touching the session: rootful `Xwayland :7N -geometry 1000x700` + XTest and XGetImage through ctypes. There Ctrl/Shift/Alt are not seen, by native programs either: use mouse and menus.
 - Translations: native libc opens .mo files, so `fixes/redirect.c` also redirects `bindtextdomain`.
 - Wayland verified with `WAYLAND_DEBUG=client` (`wl_surface.enter`).
