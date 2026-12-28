@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* If an absolute /usr or /opt path is missing on the host but exists in the
    folder of an imported program ($ARMISTIZIO_FILES) or in the x86 environment
-   ($ARMISTIZIO_ROOT), use the latter. Reads only. */
+   ($ARMISTIZIO_ROOT), use the latter. Reads and dlopen only. */
 typedef __SIZE_TYPE__ size_t;
 extern char *getenv(const char *);
 extern void *dlsym(void *, const char *);
@@ -54,5 +54,14 @@ char *bindtextdomain(const char *domain, const char *p) {
     const char *found = movable(p) ? inside(p, b) : 0;
     if (found) p = found;
     return f(domain, p);
+}
+/* Plugins with a fixed path (certificates of p11-kit, WebKit): where the host
+   has its own, it is an ARM library and cannot be opened. */
+void *dlopen(const char *p, int flags) {
+    typedef void *(*T)(const char *, int);
+    GET(dlopen, T);
+    void *library = f(p, flags);
+    const char *found = !library && movable(p) ? inside(p, b) : 0;
+    return found ? f(found, flags) : library;
 }
 int statx(int d, const char *p, int fl, unsigned m, void *s) { typedef int (*T)(int, const char *, int, unsigned, void *); GET(statx, T); return f(d, fix(p, b), fl, m, s); }

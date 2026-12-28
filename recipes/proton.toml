@@ -1,0 +1,17 @@
+# Applied to every Windows game, in place of default.toml. Then the recipe of
+# the game (programs/), which may also have: desktop = "WIDTHxHEIGHT", to run
+# it in a window of that size that the game takes for the whole screen.
+
+[env]
+FEX_X87REDUCEDPRECISION = "0"
+PROTON_USE_XALIA = "0"
+
+[[fix]]
+symptom = "installers stop with \"path not found\", letters in texts are wrong"
+cause = "Proton ARM64 reduces the precision of old floating point instructions (x87), which Delphi programs also use to copy text"
+solution = "FEX_X87REDUCEDPRECISION=0: full precision, slower in some games"
+
+[[fix]]
+symptom = "slower start"
+cause = "Proton starts xalia, which lets a gamepad use the windows of launchers"
+solution = "PROTON_USE_XALIA=0"

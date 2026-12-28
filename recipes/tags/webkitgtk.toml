@@ -1,0 +1,34 @@
+# Programs showing web pages with WebKitGTK. Tried with Lutris (GOG login page).
+preload = ["libwebkitfix.so"]
+
+[match]
+libraries = ["libwebkit2gtk-4.*.so.*", "libwebkitgtk-6.0.so.*"]
+
+[env]
+Malloc = "1"
+JSC_useJIT = "0"
+
+[[fix]]
+symptom = "crash (SIGSEGV in libjavascriptcoregtk) as soon as a web page is needed"
+cause = "WebKit's own memory allocator (libpas) finds no data for its pages under box64 0.4.5; reason unknown"
+solution = "Malloc=1: system allocator; JSC_useJIT=0: the JavaScript compiler always uses libpas. Both are needed; JavaScript is slower"
+
+[[fix]]
+symptom = "web pages stay empty: WebKitNetworkProcess or WebKitWebProcess not found, or of another version"
+cause = "WebKit starts them from a fixed path in /usr/lib"
+solution = "libexecfix.so starts the ARM ones of the system when their version is the same, else those of the x86 environment"
+
+[[fix]]
+symptom = "the page turns grey: the process that draws it crashed (SIGSEGV or abort in JSC::VM)"
+cause = "box64 0.4.5: pthread_getattr_np() on another thread gives its native stack; JavaScript workers then write outside theirs"
+solution = "libwebkitfix.so"
+
+[[fix]]
+symptom = "the page is frozen for about two minutes, the first time"
+cause = "the process that draws it waits for gst-plugin-scanner, which tries every GStreamer plugin"
+solution = "libwebkitfix.so: no plugins in that process, so no audio and video in web pages"
+
+[[fix]]
+symptom = "web pages are very slow: seconds for each key"
+cause = "JavaScript runs emulated and without its compiler"
+solution = "libexecfix.so: the ARM processes of the system's webkit2gtk-4.1 load and draw the page (0.1 s for each key), if installed and of the same version"

@@ -37,13 +37,13 @@ def refuse_architecture(kind, name):
     if kind == "arm64":
         raise Error(_("{name} is already for ARM: it does not need ARMistizio, start it directly", name=name))
     if kind == "windows":
-        raise Error(_("{name} is a Windows program: ARMistizio runs only Linux programs", name=name))
+        raise Error(_("{name} contains a Windows program: for now only the offline installers of GOG games are supported", name=name))
     if kind == "other":
         raise Error(_("{name} is for another kind of processor: only 64-bit x86 programs (x86-64) are supported", name=name))
 
 
 def inspect(path):
-    """"folder", "deb", "appimage" or "archive"; an Error for anything else."""
+    """"folder", "deb", "appimage", "archive" or "windows"; an Error for anything else."""
     name = os.path.basename(path.rstrip("/"))
     if os.path.isdir(path):
         return "folder"
@@ -57,6 +57,8 @@ def inspect(path):
     if head.startswith(b"!<arch>\ndebian-binary"):
         return "deb"
     kind = elf.architecture(path)
+    if kind == "windows":
+        return kind
     if kind:
         refuse_architecture(kind, name)
         if head[8:11] == b"AI\x02":

@@ -1,0 +1,11 @@
+desktop = "640x480"  # its only resolution
+
+[tested]
+version = "2.1.0.42"
+device = "HONOR ROD2-W09, Arch Linux ARM under PRoot, Proton 11.0-3 (ARM64)"
+result = "installation, menu, new game, 3D world and sound work; saves and long use not tried"
+
+[[fix]]
+symptom = "black screen, or stuck on the first logo"
+cause = "the game changes the screen to 640x480; seen on a test display without a window manager"
+solution = "desktop = 640x480: a window that the game takes for the screen"

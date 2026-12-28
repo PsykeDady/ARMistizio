@@ -14,9 +14,10 @@ import shutil
 from .i18n import _
 
 KEYRING = "/usr/share/pacman/keyrings/archlinux.gpg"
+WEBKIT = "/usr/lib/libwebkit2gtk-4.1.so.0"
 KIRIGAMI = "/usr/lib/qt6/qml/org/kde/kirigami/qmldir"
 FIXES = ("libbox64fix.so", "libredirect.so", "libgtk3fix.so", "libchromiumfix.so", "libx11fix.so",
-         "libexecfix.so", "bwrap", "zenity")
+         "libexecfix.so", "libwebkitfix.so", "bwrap", "zenity")
 # name: (what it is for, Arch package or None when not in the repositories,
 # whether nothing works without it)
 NEEDS = {
@@ -29,6 +30,8 @@ NEEDS = {
     KEYRING: ("verify package signatures", "archlinux-keyring", True),
     "unsquashfs": ("import AppImage files", "squashfs-tools", False),
     "kdialog": ("choose files and folders in some programs", "kdialog", False),
+    WEBKIT: ("show web pages quickly in some programs (Lutris)", "webkit2gtk-4.1", False),
+    "proton": ("install and run Windows games from GOG", None, False),
     "PySide6": ("show the window of ARMistizio", "pyside6", False),
     KIRIGAMI: ("show the window of ARMistizio", "kirigami", False),
 }
@@ -39,6 +42,9 @@ def present(name):
         return os.path.isfile(name)
     if name == "PySide6":
         return importlib.util.find_spec(name) is not None
+    if name == "proton":
+        from .windows import find_proton  # it needs this module
+        return find_proton() is not None
     return shutil.which(name) is not None
 
 
@@ -58,7 +64,7 @@ def advice(name):
         return _("{program} is missing", program=name)
     purpose, package, _required = NEEDS[name]
     if not package:
-        return _("{program} is missing, needed to {purpose}.", program=name, purpose=_(purpose)) + "\n" + box64_advice()
+        return _("{program} is missing, needed to {purpose}.", program=name, purpose=_(purpose)) + "\n" + (proton_advice() if name == "proton" else box64_advice())
     return _("The package {package} is missing, needed to {purpose}. Install it from a terminal, then try again:\n{command}",
              package=package, purpose=_(purpose), command=install_command([name]))
 
@@ -66,6 +72,11 @@ def advice(name):
 def box64_advice():
     return _("box64 is not in the Arch Linux ARM repositories: ArchDroid builds it from its app, "
              "or see https://github.com/ptitSeb/box64")
+
+
+def proton_advice():
+    return _("Proton comes from Steam: open Steam, sign in, look for \"Proton\" among the tools of the library "
+             "and install the newest version for ARM64. Steam does not have to stay open.")
 
 
 def summary(names):
@@ -82,6 +93,8 @@ def summary(names):
         lines += ["", _("Install from a terminal with:"), command]
     if "box64" in names:
         lines += ["", box64_advice()]
+    if "proton" in names:
+        lines += ["", proton_advice()]
     return "\n".join(lines)
 
 

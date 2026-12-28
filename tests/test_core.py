@@ -24,7 +24,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(REPO, "src"))
 
-from armistizio import cli, doctor, elf, i18n, imports, programs  # noqa: E402
+from armistizio import cli, doctor, elf, i18n, imports, programs, windows  # noqa: E402
 from armistizio.environment import Environment, Error  # noqa: E402
 
 CLANG = ["clang", "--target=x86_64-linux-gnu", "-O1", "-ffreestanding", "-fno-stack-protector",
@@ -296,7 +296,7 @@ class Core(unittest.TestCase):
             build = f.read()
         for name in names:
             found = programs.load_recipe(REPO, name, libraries)
-            self.assertEqual(found["tags"], ["gtk3", "qt6"])
+            self.assertEqual(found["tags"], ["gtk3", "qt6"] + ["webkitgtk"] * (name == "lutris"))
             for library in found["preload"]:
                 self.assertIn(f'"{library}"', build)
             for fix in found["fix"]:
@@ -488,12 +488,18 @@ void go(char **stack) { execv(stack[2], stack + 2); __asm__ volatile("syscall" :
                 f.write(f'#!/bin/sh\nprintf "%s\\n" "$0" "$@" "$XDG_DATA_HOME" > "{report}"\n'
                         f'printf %s "$ARMISTIZIO_SESSION" > "{report}.session"\n')
             os.chmod(os.path.join(self.dir, name), 0o755)
+        # A helper with a fixed path, only in the x86 environment.
+        helper = "/usr/lib/webkit-test/helper"
+        root = os.path.join(self.data, "armistizio/x86/root")
+        os.makedirs(os.path.dirname(root + helper), exist_ok=True)
+        shutil.copy(self.dir + "/other", root + helper)
         image = os.path.join(self.dir, "x.AppImage")
         with open(image, "wb") as f:
             f.write(self.program[:8] + b"AI\x02" + self.program[11:])
         inside = os.path.join(self.data, "armistizio/programs/launcher/data")
         with mock.patch("sys.argv", [self.dir + "/command"]):
             for file, expected in ((image, [self.dir + "/command", "open", image, "a b", inside]),
+                                   (helper, [root + helper, "a b", inside]),
                                    (self.dir + "/other", [self.dir + "/other", "a b", inside])):
                 self.assertEqual(self.run_program("launcher", file, "a b")[0], 0)
                 with open(report, encoding="utf-8") as f:
@@ -554,6 +560,65 @@ void go(char **stack) { execv(stack[2], stack + 2); __asm__ volatile("syscall" :
             self.load(self.dir + "/absent")
         self.assertEqual(self.env().state, {"packages": {}, "programs": {}})
         self.assertEqual(os.listdir(os.path.join(self.data, "armistizio/programs")), [])
+
+    def installer(self, name, internal="", company="GOG.com", inno=True):
+        path = os.path.join(self.dir, name)
+        fields = {"CompanyName": company, "InternalName": internal, "ProductName": "Old - Game 2  ", "ProductVersion": "1.5 "}
+        text = "VS_VERSION_INFO\0" + "".join(f"{k}\0\0{v}\0\0" for k, v in fields.items())
+        with open(path, "wb") as f:
+            f.write(b"MZ" + bytes(98) + (b"Inno Setup Setup Data (5.5.0)" if inno else b"") + text.encode("utf-16le"))
+        return path
+
+    def test_windows_game(self):
+        proton = os.path.join(self.dir, "Steam/steamapps/common/Proton 11.0 (ARM64)")
+        os.makedirs(proton)
+        with open(proton + "/version", "w", encoding="utf-8") as f:
+            f.write("1770000000 proton-11")
+        # In place of Proton: "installs" a game, or says how it was started.
+        with open(proton + "/proton", "w", encoding="utf-8") as f:
+            f.write("""#!/bin/bash
+game="$STEAM_COMPAT_DATA_PATH/pfx/drive_c/Game"
+if [[ $2 == *.exe && $3 == /VERYSILENT ]]; then
+    [[ $2 == *broken* ]] && { echo no luck; exit 3; }
+    mkdir -p "$game/Bin"; echo MZ >"$game/Bin/GAME.EXE"; echo i >"$game/goggame-7.ico"
+    echo '{"playTasks": [{"type": "FileTask", "path": "../../x.exe", "isPrimary": true},
+        {"type": "FileTask", "path": "bin\\\\game.exe", "workingDir": "bin", "arguments": "-a \\"b c\\""}]}' >"$game/goggame-7.info"
+else
+    echo "$PWD|$*|$FEX_X87REDUCEDPRECISION|$PYTHONHOME|$ARMISTIZIO_PROGRAM"
+fi
+""")
+        os.chmod(proton + "/proton", 0o755)
+        good = self.installer("setup_old.exe")
+        with mock.patch.object(windows, "STEAM", ()), self.assertRaisesRegex(Error, "Proton comes from Steam"):
+            self.load(good)
+        with mock.patch.object(windows, "STEAM", (self.dir + "/Steam",)), mock.patch.object(windows, "SHIMS", ("/absent",)), \
+                mock.patch.dict(os.environ, {"PYTHONHOME": "/x"}):
+            for path, text in ((self.installer("galaxy.exe", "GOG Galaxy - Game Installer.exe", inno=False), "offline installer"),
+                               (self.installer("other.exe", company="Someone"), "only the offline installers"),
+                               (self.installer("setup_broken.exe"), "status 3")):
+                with self.subTest(path), self.assertRaisesRegex(Error, text):
+                    self.load(path)
+            self.assertEqual(self.env().programs, {})
+            self.load(good)
+            env = self.env()
+            game = env.programs["old-game-2"]
+            self.assertEqual((game["title"], game["version"], game["executable"], game["directory"], game["arguments"]),
+                             ("Old - Game 2", "1.5", "Bin/GAME.EXE", "Bin", ["-a", "b c"]))
+            with open(programs.menu_file("old-game-2"), encoding="utf-8") as f:
+                menu = f.read()
+            self.assertIn("Name=Old - Game 2", menu)
+            self.assertIn("goggame-7.ico", menu)
+            self.assertEqual(programs.run(env, self.app, "old-game-2", ["-z"]), 0)
+            with open(os.path.join(programs.folder(env, "old-game-2"), "log.txt"), encoding="utf-8") as f:
+                log = f.read()
+            self.assertIn("/drive_c/Game/Bin|waitforexitandrun C:\\Game\\Bin\\GAME.EXE -a b c -z|0||old-game-2", log)
+            with self.assertRaisesRegex(Error, "already installed"):  # its saves are never replaced
+                self.load(good)
+            with self.assertRaisesRegex(Error, "saves"):
+                cli.remove(env, self.app, types.SimpleNamespace(name="old-game-2", yes=True, keep_data=True))
+            cli.remove(env, self.app, types.SimpleNamespace(name="old-game-2", yes=True, keep_data=False))
+            self.assertFalse(os.path.exists(programs.folder(env, "old-game-2")))
+            self.assertFalse(os.path.exists(programs.menu_file("old-game-2")))
 
     def test_import_hostile(self):
         outside = os.path.join(self.dir, "outside")

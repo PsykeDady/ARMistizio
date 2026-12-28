@@ -35,6 +35,12 @@ armistizio recipe geany     # mostra le correzioni applicate e il perché
 armistizio doctor           # controlla se il sistema è pronto
 ```
 
+**Giochi Windows di GOG (sperimentale).** Trascina nella finestra l'installer
+offline scaricato da gog.com (`setup_....exe`, non quello di GOG Galaxy): il gioco
+viene installato in un ambiente Windows tutto suo e compare nel menu. Serve
+"Proton (ARM64)", installato da Steam; Steam poi può restare chiuso. I
+salvataggi stanno nella cartella del gioco e si perdono rimuovendolo.
+
 I pacchetti sono scaricati dai server di Arch Linux e la firma è sempre
 verificata. Tutto resta in `~/.local/share/armistizio`: il sistema non cambia.
 
@@ -55,7 +61,8 @@ qualcosa, l'installer indica il comando da usare. La disinstallazione rimuove
 solo i file installati: i dati in `~/.local/share/armistizio` restano.
 
 Per la finestra servono `pyside6` e `kirigami`, per le AppImage
-`squashfs-tools`, per scegliere i file in alcuni programmi `kdialog`. Quando manca qualcosa ARMistizio dice a cosa serve e il comando
+`squashfs-tools`, per scegliere i file in alcuni programmi `kdialog`, per
+pagine web veloci in programmi come Lutris `webkit2gtk-4.1`. Quando manca qualcosa ARMistizio dice a cosa serve e il comando
 per installarlo, senza installare nulla da solo; il controllo completo è in
 **Controllo del sistema** nel menu della finestra, o `armistizio doctor`.
 

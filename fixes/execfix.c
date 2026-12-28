@@ -2,7 +2,13 @@
 /* An AppImage started by an x86 program (a launcher, an updater) cannot run:
    it mounts itself with FUSE, and its first program is a script whose x86
    children nobody can start. Here it goes to "armistizio open", which imports
-   it the first time and then starts it. Everything else is left as it is. */
+   it the first time and then starts it.
+   A helper program with a fixed /usr path that the host does not have is taken
+   from the x86 environment ($ARMISTIZIO_ROOT).
+   The processes of WebKit that load and draw web pages are the ARM ones of the
+   host when they are of the same version as the x86 library, as they must be:
+   emulated, a page takes seconds for each key. Else those of the environment.
+   Everything else is left as it is. */
 extern char *getenv(const char *);
 extern void *dlsym(void *, const char *);
 #define NEXT ((void *)-1L)
@@ -27,6 +33,61 @@ static int appimage(const char *path) {
     return n == sizeof b && b[0] == 0x7f && b[1] == 'E' && b[2] == 'L' && b[3] == 'F'
            && b[8] == 'A' && b[9] == 'I' && b[10] == 2;
 }
+static int starts(const char *s, const char *with) {
+    while (*with) if (*s++ != *with++) return 0;
+    return 1;
+}
+/* The helper program to run instead of path, written in b; else path. */
+static const char *helper(const char *path, char *b) {
+    const char *root = getenv("ARMISTIZIO_ROOT");
+    if (!path || !root || !starts(path, "/usr/")) return path;
+    if (!starts(path, "/usr/lib/webkit") && call(21 /* access */, (long)path, 0, 0) == 0) return path;
+    int n = 0;
+    for (const char *c = root; *c; c++) { if (n == 4095) return path; b[n++] = *c; }
+    for (const char *c = path; *c; c++) { if (n == 4095) return path; b[n++] = *c; }
+    b[n] = 0;
+    return call(21, (long)b, 1 /* X_OK */, 0) == 0 ? b : path;
+}
+/* Whether the host has the same release of WebKit as the environment: the full
+   names of the two libraries, which change with each one, are equal.
+   path: /usr/lib/webkit2gtk-4.1/PROGRAM, library: libwebkit2gtk-4.1.so.0 */
+static int same_webkit(const char *path) {
+    const char *root = getenv("ARMISTIZIO_ROOT"), *numbers = "04";
+    if (!root || !starts(path, "/usr/lib/webkit") || call(21, (long)path, 1, 0)) return 0;
+    for (; *numbers; numbers++) {
+        char name[2][256], file[4096];
+        long size[2];
+        for (int i = 0; i < 2; i++) {
+            int n = 0;
+            for (const char *c = i ? root : ""; *c; c++) { if (n == 3800) return 0; file[n++] = *c; }
+            for (const char *c = "/usr/lib/lib"; *c; c++) file[n++] = *c;
+            for (const char *c = path + 9; *c && *c != '/'; c++) { if (n == 4000) return 0; file[n++] = *c; }
+            for (const char *c = ".so."; *c; c++) file[n++] = *c;
+            file[n++] = *numbers;
+            file[n] = 0;
+            size[i] = call(89 /* readlink */, (long)file, (long)name[i], sizeof name[i]);
+        }
+        if (size[0] <= 0 || size[0] != size[1]) continue;
+        long k = 0;
+        while (k < size[0] && name[0][k] == name[1][k]) k++;
+        if (k == size[0]) return 1;
+    }
+    return 0;
+}
+/* The ARM program without the variables meant for the x86 one. */
+static const char *native(const char *path, char *const *args, const char **out) {
+    static const char *const without[] = {"/usr/bin/env", "-u", "Malloc", "-u", "JSC_useJIT", "-u", "GIO_MODULE_DIR",
+                                          "-u", "GTK_PATH", "-u", "GST_PLUGIN_SYSTEM_PATH_1_0"};
+    int n = 0;
+    for (; n < (int)(sizeof without / sizeof *without); n++) out[n] = without[n];
+    out[n++] = path;
+    for (int i = 1; args && args[0] && args[i]; i++) {
+        if (n == MOST - 1) return 0;
+        out[n++] = args[i];
+    }
+    out[n] = 0;
+    return out[0];
+}
 /* The command to run instead, its arguments in out; 0: leave it alone.
    Nothing is allocated: this may run between fork and exec. */
 static const char *instead(const char *path, char *const *args, const char **out) {
@@ -48,7 +109,10 @@ static const char *instead(const char *path, char *const *args, const char **out
 int name parameters { \
     static int (*next) parameters; \
     if (!next) next = (int (*) parameters)dlsym(NEXT, #name); \
-    const char *changed[MOST], *command = instead(path, args, changed); \
+    char moved[4096]; \
+    const char *changed[MOST], *command; \
+    if (path && same_webkit(path)) command = native(path, args, changed); \
+    else { path = helper(path, moved); command = instead(path, args, changed); } \
     if (command) { path = command; args = (char *const *)changed; } \
     return next extra; \
 }

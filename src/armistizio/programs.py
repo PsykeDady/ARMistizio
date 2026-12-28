@@ -16,12 +16,13 @@ import time
 import tomllib
 from datetime import datetime
 
-from . import elf
+from . import elf, windows
 from .doctor import advice
 from .environment import NATIVE, Error
 from .i18n import _
 
 RUNNER = "box64"
+PROTON = "proton"  # "runner" of the Windows games; no value: box64
 LOG_LIMIT = 5 << 20
 
 
@@ -30,8 +31,8 @@ def xdg(variable, fallback):
     return value if value.startswith("/") else os.path.expanduser(fallback)
 
 
-def load_recipe(app_dir, name=None, libraries=(), files=(), binary=None):
-    """The generic recipe, completed by those of the tags that match the
+def load_recipe(app_dir, name=None, libraries=(), files=(), binary=None, runner=None):
+    """The generic recipe (of the runner), completed by those of the tags that match the
     libraries, the files or the content of the program, or that its own recipe
     names, and by its own."""
     folder_ = os.path.join(app_dir, "recipes")
@@ -54,7 +55,7 @@ def load_recipe(app_dir, name=None, libraries=(), files=(), binary=None):
                 own = data
     files = ["/" + f for f in files]
     tags = {}
-    if os.path.isdir(os.path.join(folder_, "tags")):
+    if runner != PROTON and os.path.isdir(os.path.join(folder_, "tags")):
         for file in sorted(os.listdir(os.path.join(folder_, "tags"))):
             tag, extension = os.path.splitext(file)
             if extension == ".toml":
@@ -66,13 +67,16 @@ def load_recipe(app_dir, name=None, libraries=(), files=(), binary=None):
                         or contains(binary, match.get("contents", []))):
                     tags[tag] = data
     recipe = {"skip_packages": [], "packages": [], "preload": [], "args": [], "env": {}, "fix": []}
-    for data in (read("default.toml"), *tags.values(), own):
+    base = "proton" if runner == PROTON else "default"
+    for data in (read(base + ".toml"), *tags.values(), own):
         for key, value in recipe.items():
             if isinstance(value, list):
                 value += data.get(key, [])
             else:
                 value.update(data.get(key, {}))
+    recipe["base"] = base
     recipe["tags"] = list(tags)
+    recipe["desktop"] = own.get("desktop")
     recipe["tested"] = own.get("tested")
     recipe["executable"] = own.get("executable")
     return recipe
@@ -94,8 +98,14 @@ def folder(env, name):
     return os.path.join(env.data, "programs", name)
 
 
+def is_windows(env, name):
+    return env.programs[name].get("runner") == PROTON
+
+
 def base_of(env, name):
     """The folder the paths of a program start from."""
+    if is_windows(env, name):
+        return os.path.join(folder(env, name), "proton/pfx/drive_c", windows.GAME)
     return os.path.join(folder(env, name), "files") if env.programs[name].get("imported") else env.root
 
 
@@ -110,6 +120,8 @@ def version_of(env, name):
 
 
 def title_of(env, name):
+    if is_windows(env, name):
+        return env.programs[name]["title"]
     desktop = env.programs[name]["desktop"]
     entry = read_desktop(os.path.join(base_of(env, name), desktop)) if desktop else {}
     return entry.get("Name", name)
@@ -244,6 +256,8 @@ def packages_for(env, base, executable, bundled, skip):
 def recipe_of(env, app_dir, name):
     """The complete recipe of an installed program."""
     program = env.programs[name]
+    if is_windows(env, name):
+        return load_recipe(app_dir, name, runner=PROTON)
     base = base_of(env, name)
     # Not recorded by versions before 0.3.
     libraries = program.get("libraries") or libraries_of(env, base, program["executable"])[0]
@@ -283,7 +297,11 @@ def quote(text):
 def write_menu(env, name, command):
     """Menu entry that starts the program through ARMistizio."""
     desktop = env.programs[name]["desktop"]
-    if desktop:
+    if is_windows(env, name):
+        program = env.programs[name]
+        icon = os.path.join(base_of(env, name), program["icon"]) if program["icon"] else ""
+        source = {"Name": program["title"], "Exec": "", "Categories": "Game;", "Icon": icon}
+    elif desktop:
         source = read_desktop(os.path.join(base_of(env, name), desktop))
     elif env.programs[name].get("imported"):
         source = {"Name": name, "Exec": "%F", "Categories": "Utility;"}
@@ -292,11 +310,12 @@ def write_menu(env, name, command):
     lines = ["[Desktop Entry]", "Type=Application"]
     for key, value in source.items():
         if re.fullmatch(r"Name(\[.+\])?", key):
-            lines.append(f"{key}={value} (x86)")
+            lines.append(f"{key}={value}" + ("" if is_windows(env, name) else " (x86)"))
         elif re.fullmatch(r"(GenericName|Comment)(\[.+\])?|Categories|StartupWMClass|StartupNotify", key):
             lines.append(f"{key}={value}")
     field = next((f for f in ("%F", "%f", "%U", "%u") if f in source["Exec"].split()), "")
-    lines.append(f"Icon={find_icon(env, name, source.get('Icon', ''))}")
+    icon = source.get("Icon", "")
+    lines.append(f"Icon={(icon or 'applications-games') if is_windows(env, name) else find_icon(env, name, icon)}")
     lines.append(f"Exec={quote(command)} run {name} {field}".rstrip())
     path = menu_file(name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -362,9 +381,11 @@ def processes(env):
     found = {}
     runner = shutil.which(RUNNER)
     runner = os.path.realpath(runner) if runner else None
+    proton = windows.find_proton()
     for pid in filter(str.isdigit, os.listdir("/proc")):
         try:
-            if os.readlink(f"/proc/{pid}/exe") != runner:
+            exe = os.readlink(f"/proc/{pid}/exe")
+            if exe != runner and not (proton and exe.startswith(proton + "/")):
                 continue
             with open(f"/proc/{pid}/environ", "rb") as f:
                 variables = f.read().split(b"\0")
@@ -410,6 +431,10 @@ def run(env, app_dir, name, args):
     """Start a program and wait for it; return its exit status."""
     if name not in env.programs:
         raise Error(_('{name} is not installed; try "armistizio install {name}"', name=name))
+    recipe = recipe_of(env, app_dir, name)
+    own = folder(env, name)
+    if is_windows(env, name):
+        return start(env, name, *windows_command(env, name, recipe, args))
     if not shutil.which(RUNNER):
         raise Error(advice(RUNNER))
     executable = env.programs[name]["executable"]
@@ -418,19 +443,31 @@ def run(env, app_dir, name, args):
     command = [RUNNER, binary]
     if binary != path:
         command.append(path)
-    recipe = recipe_of(env, app_dir, name)
-    own = folder(env, name)
     for part in ("config", "data", "cache", "state"):
         os.makedirs(os.path.join(own, part), exist_ok=True)
-    log = os.path.join(own, "log.txt")
+    return start(env, name, [*command, *recipe["args"], *args], environment_of(env, app_dir, name, recipe))
+
+
+def windows_command(env, name, recipe, args):
+    """(command, variables, folder to start in) of a Windows game."""
+    if name in processes(env):  # Proton would wait for its end, in silence
+        raise Error(_("{name} is already running", name=title_of(env, name)))
+    program = env.programs[name]
+    proton, variables = windows.environment(os.path.join(folder(env, name), "proton"),
+                                            {**recipe["env"], "ARMISTIZIO_ROOT": env.root, "ARMISTIZIO_PROGRAM": name})
+    return ([os.path.join(proton, "proton"), *windows.command(program, name, recipe, args)], variables,
+            os.path.join(base_of(env, name), program["directory"]))
+
+
+def start(env, name, command, variables, directory=None):
+    """Run the command, write what it says to the log of the program and tell how it ended."""
+    log = os.path.join(folder(env, name), "log.txt")
     if os.path.exists(log) and os.path.getsize(log) > LOG_LIMIT:
         os.replace(log, log + ".old")
     with open(log, "a", encoding="utf-8") as output:
         output.write(f"\n=== {datetime.now():%Y-%m-%d %H:%M:%S} {name}\n")
         output.flush()
-        process = subprocess.Popen([*command, *recipe["args"], *args],
-                                   env=environment_of(env, app_dir, name, recipe),
-                                   stdout=output, stderr=subprocess.STDOUT)
+        process = subprocess.Popen(command, env=variables, cwd=directory, stdout=output, stderr=subprocess.STDOUT)
         while True:
             try:
                 code = process.wait()
@@ -438,6 +475,8 @@ def run(env, app_dir, name, args):
             except KeyboardInterrupt:  # the program got it too: wait for its end
                 pass
         output.write(f"=== exit status {code}\n")
+    if code > 192 and is_windows(env, name):  # Proton says "ended by signal N" as 256 - N
+        code -= 256
     number = -code if code < 0 else code - 128 if 128 < code < 160 else 0
     if number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGKILL):
         print(_("{name} was closed.", name=name), file=sys.stderr)

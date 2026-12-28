@@ -146,7 +146,7 @@ Kirigami.ApplicationWindow {
     FileDialog {
         id: fileDialog
         title: root.t("Choose a program for PC")
-        nameFilters: [root.t("Programs for PC") + " (*.deb *.AppImage *.appimage *.tar *.tar.* *.tgz *.txz *.zip *.rpm)",
+        nameFilters: [root.t("Programs for PC") + " (*.deb *.exe *.AppImage *.appimage *.tar *.tar.* *.tgz *.txz *.zip *.rpm)",
                       root.t("All files") + " (*)"]
         onAccepted: root.backend.importUrl(selectedFile)
     }
@@ -381,7 +381,7 @@ Kirigami.ApplicationWindow {
                                     horizontalAlignment: Text.AlignHCenter
                                     wrapMode: Text.Wrap
                                     color: Kirigami.Theme.disabledTextColor
-                                    text: root.t(".deb, AppImage, archive (tar, zip) or folder")
+                                    text: root.t(".deb, AppImage, archive (tar, zip), folder or GOG game (setup_....exe)")
                                 }
                                 RowLayout {
                                     Layout.alignment: Qt.AlignHCenter

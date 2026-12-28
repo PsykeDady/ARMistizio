@@ -19,7 +19,8 @@ CLANG = ["clang", "--target=x86_64-linux-gnu", "-shared", "-fPIC", "-O2", "-Wall
          "-ffreestanding", "-fno-builtin", "-fno-stack-protector", "-nostdlib", "-fuse-ld=lld"]
 LIBRARIES = {"libbox64fix.so": "box64fix.c", "libredirect.so": "redirect.c",
              "libgtk3fix.so": "gtk3fix.c", "libchromiumfix.so": "chromiumfix.c",
-             "libx11fix.so": "x11fix.c", "libexecfix.so": "execfix.c"}
+             "libx11fix.so": "x11fix.c", "libexecfix.so": "execfix.c",
+             "libwebkitfix.so": "webkitfix.c"}
 
 
 def inputs():

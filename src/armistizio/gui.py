@@ -157,7 +157,7 @@ class Backend(QObject):
             recipe = programs.recipe_of(self.env, self.app_dir, name)
         except Error as e:
             return str(e)
-        lines = [_("Recipes:") + " " + ", ".join(["default", *recipe["tags"]])]
+        lines = [_("Recipes:") + " " + ", ".join([recipe["base"], *recipe["tags"]])]
         lines.append(_("Tested: {version} on {device}: {result}.", **recipe["tested"]) if recipe["tested"]
                      else _("Nobody has recorded a test of this program: it may not work."))
         for fix in recipe["fix"]:

@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-from . import __version__, imports, programs
+from . import __version__, imports, programs, windows
 from .doctor import KIRIGAMI, advice, doctor, install_command, missing
 from .environment import Environment, Error
 from .i18n import _
@@ -128,7 +128,7 @@ def say_installed(env, app_dir, name, missing):
           if os.path.exists(programs.menu_file(name)) else
           _("{name} is installed. Start it with: armistizio run {name}", name=name))
     recipe = programs.recipe_of(env, app_dir, name)
-    print(_("Recipes:") + " " + ", ".join(["default", *recipe["tags"]]) + f' (armistizio recipe {name})')
+    print(_("Recipes:") + " " + ", ".join([recipe["base"], *recipe["tags"]]) + f' (armistizio recipe {name})')
     print_tested(recipe)
 
 
@@ -136,6 +136,8 @@ def import_(env, app_dir, args):
     """Import a program from a file or a folder; again: replace it, keeping its data."""
     path = os.path.abspath(args.file)
     kind = imports.inspect(path)
+    if kind == "windows":
+        return import_game(env, app_dir, args, path)
     origin = origin_of(path)  # before reading it: a change during the import is noticed
     with env.lock(), imports.staging(env.data) as (files, work):
         need_space(env, tree_size(path) if kind == "folder" else os.path.getsize(path) * 6)
@@ -184,6 +186,39 @@ def import_(env, app_dir, args):
         env.save()
         programs.write_menu(env, name, command_path())
     say_installed(env, app_dir, name, missing)
+    return 0
+
+
+def import_game(env, app_dir, args, path):
+    """Install a Windows game from its installer."""
+    found = windows.inspect(path)
+    title = found["title"]
+    name = re.sub("-{2,}", "-", imports.identifier(args.name or title))
+    origin = origin_of(path)
+    if not windows.find_proton():
+        raise Error(advice("proton"))
+    with env.lock(), imports.staging(env.data) as (_files, work):
+        if name in env.programs or os.path.lexists(programs.folder(env, name)):
+            # Its saves are among its files: never replace them.
+            raise Error(_("{name} is already installed. To install it again remove it first, after copying the saves you want to keep from {folder}",
+                          name=title, folder=programs.base_of(env, name) if name in env.programs else programs.folder(env, name)))
+        need_space(env, os.path.getsize(path) * 2 + (1 << 30))
+        print(_("Program: {name} {version} ({file})", name=title, version=found["version"], file=os.path.basename(path)))
+        print(_("It is a Windows game: its installer will run now, then the game, through Proton. Experimental."))
+        print(_("Windows games run with your permissions, without isolation: install only files downloaded from gog.com."))
+        confirm(_("Install {name}?", name=title), args.yes)
+        print(_("Preparing Windows for {name} ...", name=title), flush=True)
+        compat = os.path.join(work, "proton")
+        recipe = programs.load_recipe(app_dir, name, runner=programs.PROTON)
+        entry = windows.install(path, compat, recipe, title)
+        entry.update(imported=True, runner=programs.PROTON, title=title, version=found["version"], origin=origin,
+                     source=os.path.basename(path), desktop=None, files=[], packages=[], libraries=[], folders=[])
+        os.makedirs(programs.folder(env, name))
+        os.replace(compat, os.path.join(programs.folder(env, name), "proton"))
+        env.programs[name] = entry
+        env.save()
+        programs.write_menu(env, name, command_path())
+    say_installed(env, app_dir, name, [])
     return 0
 
 
@@ -242,7 +277,9 @@ def update(env, app_dir, args):
         change(env, wanted, args.yes, _("Update?"))
         env.apply(wanted)
         for name, entry in env.programs.items():
-            if entry.get("imported"):
+            if programs.is_windows(env, name):
+                pass
+            elif entry.get("imported"):
                 entry["libraries"], _missing, entry["folders"] = programs.libraries_of(
                     env, programs.base_of(env, name), entry["executable"], entry["files"])
             else:
@@ -263,12 +300,17 @@ def remove(env, app_dir, args):
         if name in programs.processes(env):
             raise Error(_("{name} is running: close it first", name=name))
         imported = env.programs[name].get("imported")
+        game = programs.is_windows(env, name)
+        if game and args.keep_data:
+            raise Error(_("the saves of {name} are among its files: copy those you want to keep from {folder}, then remove it without --keep-data",
+                          name=name, folder=programs.base_of(env, name)))
         others = set(env.programs) - {name}
-        keep = resolve(env, app_dir, others)
         packages = env.state["packages"]
+        # Games use no package, and the package lists may not even be there.
+        keep = dict.fromkeys(packages) if game else resolve(env, app_dir, others)
         # Only remove: what stays is not updated here.
         wanted = {n: p for n, p in keep.items() if n in packages}
-        for n, package in wanted.items():
+        for n, package in () if game else wanted.items():
             package.version = packages[n]["version"]
         unused = [n for n in packages if n not in wanted]
         size = 0
@@ -279,11 +321,13 @@ def remove(env, app_dir, args):
         own = programs.folder(env, name)
         print(_("Will be removed:"))
         if imported or name in unused:
-            print("  " + name + (f": {human(tree_size(os.path.join(own, 'files')))}" if imported else ""))
+            print("  " + name + (f": {human(tree_size(os.path.join(own, 'files')))}" if imported and not game else ""))
         if libraries := [n for n in unused if n != name]:
             print("  " + _("{count} packages used only by it", count=len(libraries)))
         if unused:
             print("  " + _("in all {size} from {folder}", size=human(size), folder=env.root))
+        if game:
+            print("  " + _("the game WITH ITS SAVES, in {folder}", folder=programs.base_of(env, name)))
         parts = [p for p in sorted(os.listdir(own)) if p != "files"] if os.path.isdir(own) else []
         if parts:
             data = sum(tree_size(os.path.join(own, p)) if os.path.isdir(os.path.join(own, p))
@@ -296,7 +340,10 @@ def remove(env, app_dir, args):
         with contextlib.suppress(FileNotFoundError):
             os.remove(programs.menu_file(name))
         del env.programs[name]
-        env.apply(wanted)
+        if game:
+            env.save()
+        else:
+            env.apply(wanted)
         if args.keep_data:
             shutil.rmtree(os.path.join(own, "files"), ignore_errors=True)
         elif os.path.isdir(own):
@@ -336,7 +383,7 @@ def main(app_dir, argv=None):
     command("gui", _("open the window of ARMistizio")).add_argument("file", nargs="?", metavar="FILE", help=_("a file to import"))
     command("search", _("search the official Arch Linux x86-64 repositories")).add_argument("words", nargs="+", metavar="WORD")
     command("install", _("install an x86-64 program from those repositories"), yes=True).add_argument("name")
-    sub = command("import", _("import a program from a folder, an archive, a .deb or an AppImage"), yes=True)
+    sub = command("import", _("import a program from a folder, an archive, a .deb, an AppImage or a GOG installer"), yes=True)
     sub.add_argument("file", metavar="FILE")
     sub.add_argument("--name", help=_("name to give to the program"))
     sub.add_argument("--executable", metavar="PATH", help=_("the file to start, when it is not found alone"))
