@@ -4,7 +4,7 @@ State 2026-12-28 (0.8.0 in development; 0.6.1 + GOG games installed on the table
 Tags: [V] verified on the tablet, [P] proposal, [U] unverified.
 
 ## Goal
-GUI to import and run x86-64 **Linux** programs on ARM64 through box64, with per-family pacts/fixes (winetricks-like). NOT Windows/Wine.
+GUI to import and run x86-64 **Linux** programs on ARM64 through box64, with per-family pacts/fixes (winetricks-like). Windows x86 programs and games too, through ARM Proton (experimental).
 
 ## Related repo: `../ArchDroid` (separate project; read its `MEMORY.md` for the platform)
 - `app/src/main/assets/guest/box64-setup.sh`: builds pinned box64 0.4.4 from source on the tablet → `/usr/local/bin/box64`; done-marker `/usr/local/lib/archdroid/extras/box64`.
@@ -153,5 +153,6 @@ State at the end of 2026-12-28: 0.6.1 installed; the operator confirmed the list
 4. Vivaldi: intermittent `malloc(): corrupted top size` at start; try `BOX64_MALLOC_HACK=1`.
 5. Offered, no answer yet: "Install" button that opens a terminal with the pacman command; "Try without installing" from a path. Box64 bugs are fixed in our fork, no pull requests upstream (still there: XDeqAsyncHandler, RecordEnvMappings race; AVX2 and missing libX11 functions to check).
 6. SuperTuxKart later. Open decisions: `requirements.md` §7.
-- Patches for Windows games [V 2026-12-28, 0.8.0]: `src/armistizio/patches.py`. Any `.exe` that is not a GOG installer (`windows.NotGame`) goes to an installed game (`cli.patch`; asks which one if several), run with its windows in the game's prefix. The game + registry before the first patch stay in `programs/NAME/unpatched`; `armistizio patch --undo NAME` or menu "Undo patches". Pact key `saves`: folders kept on undo. No change in the files, or a missing executable → restored.
+- Patches for Windows games [V 2026-12-28, 0.8.0]: `src/armistizio/patches.py`. Only an explicit choice (menu of the game "Apply a patch", `armistizio patch NAME FILE`), run with its windows in the game's prefix. The game + registry before the first patch stay in `programs/NAME/unpatched`; `armistizio patch --undo NAME` or menu "Undo patches". Pact key `saves`: folders kept on undo. No change in the files, or a missing executable → restored.
 - Might and Magic VI in Italian (OGI 1.1 GOG, "Visual Patch"; includes GrayFace's MM6patch.dll) [V, real shape 640x512]: start it from the game folder, else it asks for CD 2; `startinwindow=1` in the registry → ends with EEDFADE (16 bit screen refused); I key works with it.
+- Any other Windows x86 `.exe` [V 2026-12-28, Notepad++; operator: an .exe is by default a program to install, never a patch]: `windows.install_program` runs it with its windows, then `installed_in` finds the program (shortcuts `.lnk` first, else choose; symlinks are Proton's own). Nothing installed and no known installer → kept as a portable program in `C:\Program`. State entry has `base: ""` (paths from C:; GOG games have none → `C:\Game`): `programs.is_game`. Icon taken by `pe.py`. Proton waits for the program opened by the installer too: the user has to close it. File arguments become `Z:\...`.

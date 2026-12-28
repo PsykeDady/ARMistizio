@@ -103,10 +103,15 @@ def is_windows(env, name):
     return env.programs[name].get("runner") == PROTON
 
 
+def is_game(env, name):
+    """A GOG game: the other Windows programs say where their paths start."""
+    return is_windows(env, name) and "base" not in env.programs[name]
+
+
 def base_of(env, name):
     """The folder the paths of a program start from."""
     if is_windows(env, name):
-        return os.path.join(folder(env, name), "proton/pfx/drive_c", windows.GAME)
+        return os.path.join(folder(env, name), "proton/pfx/drive_c", env.programs[name].get("base", windows.GAME))
     return os.path.join(folder(env, name), "files") if env.programs[name].get("imported") else env.root
 
 
@@ -301,7 +306,8 @@ def write_menu(env, name, command):
     if is_windows(env, name):
         program = env.programs[name]
         icon = os.path.join(base_of(env, name), program["icon"]) if program["icon"] else ""
-        source = {"Name": program["title"], "Exec": "", "Categories": "Game;", "Icon": icon}
+        source = {"Name": program["title"], "Exec": "", "Categories": "Game;" if is_game(env, name) else "Utility;",
+                  "Icon": icon or ("applications-games" if is_game(env, name) else "application-x-ms-dos-executable")}
     elif desktop:
         source = read_desktop(os.path.join(base_of(env, name), desktop))
     elif env.programs[name].get("imported"):
@@ -316,7 +322,7 @@ def write_menu(env, name, command):
             lines.append(f"{key}={value}")
     field = next((f for f in ("%F", "%f", "%U", "%u") if f in source["Exec"].split()), "")
     icon = source.get("Icon", "")
-    lines.append(f"Icon={(icon or 'applications-games') if is_windows(env, name) else find_icon(env, name, icon)}")
+    lines.append(f"Icon={icon if is_windows(env, name) else find_icon(env, name, icon)}")
     lines.append(f"Exec={quote(command)} run {name} {field}".rstrip())
     path = menu_file(name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -382,7 +388,7 @@ def processes(env):
     found = {}
     runner = shutil.which(RUNNER)
     runner = os.path.realpath(runner) if runner else None
-    protons = tuple(p + "/" for p in runners.protons().values())
+    protons = tuple(os.path.realpath(p) + "/" for p in runners.protons().values())
     for pid in filter(str.isdigit, os.listdir("/proc")):
         try:
             exe = os.readlink(f"/proc/{pid}/exe")

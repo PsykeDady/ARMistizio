@@ -37,7 +37,7 @@ def refuse_architecture(kind, name):
     if kind == "arm64":
         raise Error(_("{name} is already for ARM: it does not need ARMistizio, start it directly", name=name))
     if kind == "windows":
-        raise Error(_("{name} contains a Windows program: for now only the offline installers of GOG games are supported", name=name))
+        raise Error(_("{name} contains a Windows program: give its .exe installer instead", name=name))
     if kind == "other":
         raise Error(_("{name} is for another kind of processor: only 64-bit x86 programs (x86-64) are supported", name=name))
 

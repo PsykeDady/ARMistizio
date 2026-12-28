@@ -31,7 +31,7 @@ NEEDS = {
     "unsquashfs": ("import AppImage files", "squashfs-tools", False),
     "kdialog": ("choose files and folders in some programs", "kdialog", False),
     WEBKIT: ("show web pages quickly in some programs (Lutris)", "webkit2gtk-4.1", False),
-    "proton": ("install and run Windows games from GOG", None, False),
+    "proton": ("install and run Windows programs and games", None, False),
     "PySide6": ("show the window of ARMistizio", "pyside6", False),
     KIRIGAMI: ("show the window of ARMistizio", "kirigami", False),
 }

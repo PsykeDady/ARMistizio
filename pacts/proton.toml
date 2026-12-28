@@ -1,10 +1,10 @@
-# Applied to every Windows game, in place of default.toml. Then the pact of
+# Applied to every Windows program or game, in place of default.toml. Then the pact of
 # the game (programs/), which may also have: fullscreen = "WIDTHxHEIGHT", for
 # old games: a display of that size, enlarged by the desktop (screen.py); or
 # desktop = "WIDTHxHEIGHT", to run
 # it in a window of that size that the game takes for the whole screen. Only
 # for games that do not work full screen: that window is never enlarged.
-about = "What every Windows game needs to run through Proton."
+about = "What every Windows program or game needs to run through Proton."
 
 [env]
 FEX_X87REDUCEDPRECISION = "0"

@@ -1,0 +1,7 @@
+about = "Notepad++, text editor for programmers, Windows version."
+runner = "proton"
+
+[tested]
+version = "8.991"
+device = "HONOR ROD2-W09, Arch Linux ARM under PRoot, GE-Proton11-20"
+result = "the installer works with its windows (answer all its pages; the program it opens at the end must be closed); opening and saving files works, in Italian; opens in 20-30 seconds. Plugins, printing, updates and long use not tried"

@@ -69,18 +69,18 @@ class Backend(QObject):
         ge, here = runners.GE, runners.own()
         for name in {ge["folder"]: None, **here}:
             used = [programs.title_of(self.env, n) for n in runners.users(self.env, name)]
-            text = _("Runs Windows games.") + " "
+            text = _("Runs Windows programs and games.") + " "
             if used:
                 text += _("Used by: {games}", games=", ".join(used))
             elif name in here:
-                text += _("No game uses it.")
+                text += _("No program uses it.")
             else:
                 text += _("{size} to download, {unpacked} on disk.", size=f"{ge['size'] >> 20} MB", unpacked=f"{ge['unpacked'] / (1 << 30):.1f} GB")
             found.append({"id": name, "title": ge["name"] if name == ge["folder"] else name, "installed": name in here,
                           "action": "" if used else "remove" if name in here else "install", "text": text})
         if runners.of_steam():
             found.append({"id": "steam", "title": "Proton (Steam)", "installed": True, "action": "",
-                          "text": _("Runs Windows games.") + " " + _("Managed by Steam; used for new games only without GE-Proton.")})
+                          "text": _("Runs Windows programs and games.") + " " + _("Managed by Steam; used for new programs only without GE-Proton.")})
         return found
 
     def read_pacts(self):
@@ -159,7 +159,7 @@ class Backend(QObject):
                 "version": programs.version_of(self.env, name),
                 "icon": QUrl.fromLocalFile(icon).toString() if icon.startswith("/") else icon,
                 "imported": bool(program.get("imported")),
-                "patched": bool(program.get("patches")),
+                "game": programs.is_game(self.env, name), "patched": bool(program.get("patches")),
                 "tested": tested["result"] if tested else ""}
         self.running = None
         self.poll()
@@ -299,6 +299,10 @@ class Backend(QObject):
     @Slot(str)
     def remove(self, name):
         self.execute(_("Remove") + " " + name, "remove", name)
+
+    @Slot(str, QUrl)
+    def applyPatch(self, name, url):
+        self.execute(_("Patch") + " " + os.path.basename(url.toLocalFile()), "patch", "--", name, url.toLocalFile())
 
     @Slot(str)
     def undoPatches(self, name):

@@ -4,13 +4,13 @@ Stato: **in sviluppo**, comando da terminale, importazione da file e finestra fu
 
 **Patto:** ciò che serve a un programma per PC per andare d'accordo con ARM: impostazioni, librerie e correzioni già pronte.
 
-**Runner:** programma che avvia il software x86. box64 per i programmi Linux, Proton ARM64 (GE-Proton, o quello di Steam) per i giochi Windows.
+**Runner:** programma che avvia il software x86. box64 per i programmi Linux, Proton ARM64 (GE-Proton, o quello di Steam) per i programmi e i giochi Windows.
 
 ## 1. Idea
 
 Un'interfaccia grafica che esegue programmi **Linux x86-64** su computer e tablet **ARM64** tramite [box64](https://github.com/ptitSeb/box64), in modo semplice, come Rosetta su Mac.
 
-La filosofia è quella di Lutris, Bottles e winetricks (libreria di programmi, ambienti separati, correzioni pronte), ma applicata ai programmi Linux per PC e **non** a quelli Windows, con una sola eccezione sperimentale: i giochi di GOG.
+La filosofia è quella di Lutris, Bottles e winetricks (libreria di programmi, ambienti separati, correzioni pronte), applicata prima di tutto ai programmi Linux per PC; quelli Windows x86 (giochi di GOG e altri programmi) sono supportati in modo sperimentale.
 
 L'utente non deve conoscere box64, variabili d'ambiente o librerie.
 
@@ -84,7 +84,7 @@ Priorità: **M** = prima versione, **S** = subito dopo, **F** = futuro.
 
 ## 5. Fuori dall'ambito
 
-- Programmi Windows diversi dai giochi con installer offline di GOG e dalle patch per quei giochi, per esempio le traduzioni (sperimentali, dal 28/12/2026).
+- Driver, servizi e aggiornamenti di Windows; installer `.msi` (per ora).
 - Emulare un sistema operativo intero o una macchina virtuale.
 - Distribuire programmi di terzi o aggirarne licenze e protezioni.
 - Modificare box64, salvo correzioni da proporre agli autori.
@@ -95,7 +95,7 @@ Priorità: **M** = prima versione, **S** = subito dopo, **F** = futuro.
 - [x] Un'app Electron x86-64 si importa e si avvia (Ferdium).
 - [x] Geany (GTK) e KDiff3 (Qt) x86-64 si installano dal catalogo e si avviano.
 - [x] Un'AppImage si importa senza FUSE (ArtCraft Launcher).
-- [x] Un file ARM64, uno Windows (che non sia un installer GOG o una patch per un gioco installato) e uno danneggiato vengono rifiutati con un messaggio comprensibile.
+- [x] Un file ARM64, uno Windows non x86 e uno danneggiato vengono rifiutati con un messaggio comprensibile.
 - [x] Un crash provocato produce un log e un messaggio leggibile.
 - [x] La rimozione elimina cartella e voce di menu, e nient'altro.
 - [ ] Tutto verificato sul tablet, partendo da un'installazione pulita.

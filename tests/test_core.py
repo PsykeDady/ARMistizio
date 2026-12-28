@@ -590,7 +590,7 @@ void go(char **stack) { execv(stack[2], stack + 2); __asm__ volatile("syscall" :
         fields = {"CompanyName": company, "InternalName": internal, "ProductName": "Old - Game 2  ", "ProductVersion": "1.5 "}
         text = "VS_VERSION_INFO\0" + "".join(f"{k}\0\0{v}\0\0" for k, v in fields.items())
         with open(path, "wb") as f:
-            f.write(b"MZ" + bytes(98) + (b"Inno Setup Setup Data (5.5.0)" if inno else b"") + text.encode("utf-16le"))
+            f.write(b"MZ" + bytes(58) + b"\x40\0\0\0PE\0\0\x4c\x01" + bytes(30) + (b"Inno Setup Setup Data (5.5.0)" if inno else b"") + text.encode("utf-16le"))
         return path
 
     def test_windows_game(self):
@@ -608,6 +608,12 @@ if [[ $2 == *.exe && $3 == /VERYSILENT ]]; then
     mkdir -p "$game/Bin"; echo MZ >"$game/Bin/GAME.EXE"; echo i >"$game/goggame-7.ico"
     echo '{"playTasks": [{"type": "FileTask", "path": "../../x.exe", "isPrimary": true},
         {"type": "FileTask", "path": "bin\\\\game.exe", "workingDir": "bin", "arguments": "-a \\"b c\\""}]}' >"$game/goggame-7.info"
+elif [[ $2 == *app-*.exe ]]; then
+    disk="$STEAM_COMPAT_DATA_PATH/pfx/drive_c"; mkdir -p "$disk/windows"; echo MZ >"$disk/windows/regedit.exe"
+    [[ $2 == *app-none* ]] && exit 0
+    mkdir -p "$disk/Program Files/An App"; cd "$disk/Program Files/An App"
+    echo MZ >app.exe; echo MZ >unins000.exe; echo MZ >second.exe; ln -s /absent proton.exe
+    [[ $2 == *app-link* ]] && printf 'L\0C:\\Program Files\\An App\\App.exe\0x' >"$disk/An App.lnk"
 elif [[ $2 == *patch-none.exe ]]; then exit 0
 elif [[ $2 == *patch-bad.exe ]]; then rm "$game/Bin/GAME.EXE"
 elif [[ $2 == *patch*.exe ]]; then echo "$2" >>"$game/italian"; echo patched >"$STEAM_COMPAT_DATA_PATH/pfx/system.reg"
@@ -620,7 +626,6 @@ fi
         with mock.patch.object(runners, "STEAM", (self.dir + "/Steam",)), mock.patch.object(windows, "SHIMS", ("/absent",)), \
                 mock.patch.dict(os.environ, {"PYTHONHOME": "/x"}):
             for path, text in ((self.installer("galaxy.exe", "GOG Galaxy - Game Installer.exe", inno=False), "offline installer"),
-                               (self.installer("other.exe", company="Someone"), "only the offline installers"),
                                (self.installer("setup_broken.exe"), "status 3")):
                 with self.subTest(path), self.assertRaisesRegex(Error, text):
                     self.load(path)
@@ -642,6 +647,7 @@ fi
                 log = f.read()
             self.assertIn("/drive_c/Game/Bin|waitforexitandrun C:\\Game\\Bin\\GAME.EXE -a b c -z|0||old-game-2", log)
             self.patch_game()
+            self.windows_program()
             with self.assertRaisesRegex(Error, "already installed"):  # its saves are never replaced
                 self.load(good)
             with self.assertRaisesRegex(Error, "saves"):
@@ -649,6 +655,32 @@ fi
             cli.remove(env, self.app, types.SimpleNamespace(name="old-game-2", yes=True, keep_data=False))
             self.assertFalse(os.path.exists(programs.folder(env, "old-game-2")))
             self.assertFalse(os.path.exists(programs.menu_file("old-game-2")))
+
+    def windows_program(self):
+        """Any other installer: the program to start is found among what it installed."""
+        with self.assertRaisesRegex(Error, "installed nothing"):
+            self.load(self.installer("app-none.exe", company="Someone"), name="none")
+        with self.assertRaisesRegex(Error, "choose one"), mock.patch.object(sys, "stdin", io.StringIO()):
+            self.load(self.installer("app-two.exe", company="Someone"), name="two")
+        self.assertEqual(list(self.env().programs), ["old-game-2"])
+        said = self.load(self.installer("app-link.exe", company="Someone"), name="app")
+        self.assertIn("A Windows program is about", said)
+        self.assertIn("Apply a patch", said)  # a game is installed
+        env = self.env()
+        self.assertEqual((env.programs["app"]["executable"], programs.is_game(env, "app")), ("Program Files/An App/app.exe", False))
+        self.load(self.installer("app-two.exe", company="Someone"), name="two", executable="SECOND.exe")
+        self.assertEqual(self.env().programs["two"]["executable"], "Program Files/An App/second.exe")
+        self.load(self.installer("app-none.exe", company="Someone", inno=False), name="alone")
+        self.assertEqual(self.env().programs["alone"]["executable"], "Program/app-none.exe")
+        env = self.env()
+        self.assertEqual(programs.run(env, self.app, "app", [self.dir + "/app-two.exe", "-x"]), 0)
+        with open(os.path.join(programs.folder(env, "app"), "log.txt"), encoding="utf-8") as f:
+            self.assertIn("drive_c/Program Files/An App|waitforexitandrun C:\\Program Files\\An App\\app.exe Z:"
+                          + self.dir.replace("/", "\\") + "\\app-two.exe -x|", f.read())
+        with self.assertRaisesRegex(Error, "not a Windows game"):
+            self.do("patch", name="app", file=self.dir + "/app-two.exe", undo=False)
+        for name in ("app", "two", "alone"):
+            cli.remove(self.env(), self.app, types.SimpleNamespace(name=name, yes=True, keep_data=False))
 
     def patch_game(self):
         """Patches on the game just installed: applied, failed, undone."""
@@ -660,21 +692,24 @@ fi
             with open(path, encoding="utf-8") as f:
                 return f.read()
 
+        def patch(file):
+            return self.do("patch", name=name, file=file, undo=False)
+
         def undo():
             return cli.patch(self.env(), self.app, types.SimpleNamespace(name=name, file=None, undo=True, yes=True))
 
         for file, text in (("patch-none.exe", "changed nothing"), ("patch-bad.exe", "removed the program")):
             with self.assertRaisesRegex(Error, text):
-                self.load(self.installer(file, company="Someone", inno=False))
+                patch(self.installer(file, company="Someone", inno=False))
             self.assertTrue(os.path.isfile(inside + "Bin/GAME.EXE"))
             self.assertNotIn("patches", self.env().programs[name])
             self.assertFalse(os.path.exists(os.path.join(programs.folder(self.env(), name), "unpatched")))
         with self.assertRaisesRegex(Error, "no patches"):
             undo()
-        self.assertIn("files changed", self.load(self.installer("patch1.exe", company="Someone", inno=False)))
-        self.load(self.installer("patch2.exe", company="Someone", inno=False))
+        self.assertIn("files changed", patch(self.installer("patch1.exe", company="Someone", inno=False)))
+        patch(self.installer("patch2.exe", company="Someone", inno=False))
         with self.assertRaisesRegex(Error, "removed the program"):  # back to the two before it
-            self.load(os.path.join(self.dir, "patch-bad.exe"))
+            patch(os.path.join(self.dir, "patch-bad.exe"))
         self.assertEqual(self.env().programs[name]["patches"], ["patch1.exe", "patch2.exe"])
         self.assertEqual((len(content(inside + "italian").splitlines()), content(registry)), (2, "patched\n"))
         with open(inside + "Saves/new", "w", encoding="utf-8") as f:

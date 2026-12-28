@@ -181,6 +181,13 @@ Kirigami.ApplicationWindow {
                       root.t("All files") + " (*)"]
         onAccepted: root.backend.importUrl(selectedFile)
     }
+    FileDialog {
+        id: patchDialog
+        property string program: ""
+        title: root.t("Choose the patch")
+        nameFilters: [root.t("Windows programs") + " (*.exe *.EXE)", root.t("All files") + " (*)"]
+        onAccepted: root.backend.applyPatch(program, selectedFile)
+    }
     FolderDialog {
         id: folderDialog
         title: root.t("Import folder")
@@ -366,6 +373,14 @@ Kirigami.ApplicationWindow {
                                     onTriggered: textDialog.show(item.modelData.title, root.backend.log(item.modelData.name), true)
                                 }
                                 QQC2.MenuItem {
+                                    text: root.t("Apply a patch")
+                                    icon.name: "run-build-install"
+                                    visible: item.modelData.game
+                                    height: visible ? implicitHeight : 0
+                                    enabled: !item.active && !root.backend.busy
+                                    onTriggered: { patchDialog.program = item.modelData.name; patchDialog.open() }
+                                }
+                                QQC2.MenuItem {
                                     text: root.t("Undo patches")
                                     icon.name: "edit-undo"
                                     visible: item.modelData.patched
@@ -433,7 +448,7 @@ Kirigami.ApplicationWindow {
                                     horizontalAlignment: Text.AlignHCenter
                                     wrapMode: Text.Wrap
                                     color: Kirigami.Theme.disabledTextColor
-                                    text: root.t(".deb, AppImage, archive (tar, zip), folder, GOG game (setup_....exe) or patch for a game (.exe)")
+                                    text: root.t(".deb, AppImage, archive (tar, zip), folder or Windows installer (.exe)")
                                 }
                                 RowLayout {
                                     Layout.alignment: Qt.AlignHCenter
