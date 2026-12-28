@@ -26,7 +26,7 @@ LIBRARIES = {"libbox64fix.so": "box64fix.c", "libredirect.so": "redirect.c",
 def inputs():
     """Every source file of the build, relative to SOURCE."""
     found = ["README.md", "LICENSE", "tools/build.py"]
-    for top in ("src", "fixes", "recipes", "data"):
+    for top in ("src", "fixes", "pacts", "data"):
         for folder, dirs, files in os.walk(os.path.join(SOURCE, top)):
             dirs[:] = [d for d in dirs if d != "__pycache__"]
             found += [os.path.relpath(os.path.join(folder, f), SOURCE)
@@ -70,7 +70,7 @@ def build(out):
     for name in inputs():
         if name.startswith("src/armistizio/"):
             put(name, os.path.join(app, "python", name[len("src/"):]), 0o644)
-        elif name.startswith("recipes/"):
+        elif name.startswith("pacts/"):
             put(name, os.path.join(app, name), 0o644)
     put("data/armistizio.desktop", os.path.join(root, "share/applications/armistizio.desktop"), 0o644)
     put("data/armistizio.svg", os.path.join(root, "share/icons/hicolor/scalable/apps/armistizio.svg"), 0o644)

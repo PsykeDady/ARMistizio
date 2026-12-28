@@ -1,4 +1,4 @@
-# Applied to every program. Then the recipes of its tags (tags/), given by the
+# Applied to every program. Then the pacts of its tags (tags/), given by the
 # libraries it uses, then its own (programs/). Later values win; lists add up.
 # {root} = x86 environment, {fixes} = ARMistizio's compatibility files.
 

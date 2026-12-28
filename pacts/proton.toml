@@ -1,4 +1,4 @@
-# Applied to every Windows game, in place of default.toml. Then the recipe of
+# Applied to every Windows game, in place of default.toml. Then the pact of
 # the game (programs/), which may also have: fullscreen = "WIDTHxHEIGHT", for
 # old games: a display of that size, enlarged by the desktop (screen.py); or
 # desktop = "WIDTHxHEIGHT", to run

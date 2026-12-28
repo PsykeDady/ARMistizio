@@ -52,16 +52,16 @@ def search(env, args):
 
 
 def resolve(env, app_dir, names, extra=()):
-    """The packages of these programs, with the extra ones of their recipes."""
+    """The packages of these programs, with the extra ones of their pacts."""
     targets = set(extra)
-    skip = set(programs.load_recipe(app_dir)["skip_packages"])
+    skip = set(programs.load_pact(app_dir)["skip_packages"])
     for name in names:
         program = env.programs.get(name, {})
         if program.get("imported"):
-            targets.update(program["packages"], programs.recipe_of(env, app_dir, name)["packages"])
+            targets.update(program["packages"], programs.pact_of(env, app_dir, name)["packages"])
         else:
             targets.add(name)
-            targets.update(programs.load_recipe(app_dir, name)["packages"])
+            targets.update(programs.load_pact(app_dir, name)["packages"])
     return env.resolve(sorted(targets), skip)
 
 
@@ -101,7 +101,7 @@ def install(env, app_dir, args):
         change(env, wanted, args.yes, _("Install {name}?", name=name))
         env.apply(wanted)
         try:
-            entry = programs.find_program(env, name, programs.load_recipe(app_dir, name)["executable"])
+            entry = programs.find_program(env, name, programs.load_pact(app_dir, name)["executable"])
             programs.binary_of(env, env.root, entry["executable"])
         except Error:
             # Not a program we can start: leave the environment as it was.
@@ -127,9 +127,9 @@ def say_installed(env, app_dir, name, missing):
     print(_("{name} is installed. Start it from the menu, or with: armistizio run {name}", name=name)
           if os.path.exists(programs.menu_file(name)) else
           _("{name} is installed. Start it with: armistizio run {name}", name=name))
-    recipe = programs.recipe_of(env, app_dir, name)
-    print(_("Recipes:") + " " + ", ".join([recipe["base"], *recipe["tags"]]) + f' (armistizio recipe {name})')
-    print_tested(recipe)
+    pact = programs.pact_of(env, app_dir, name)
+    print(_("Pacts:") + " " + ", ".join([pact["base"], *pact["tags"]]) + f' (armistizio pact {name})')
+    print_tested(pact)
 
 
 def import_(env, app_dir, args):
@@ -149,7 +149,7 @@ def import_(env, app_dir, args):
         if name in programs.processes(env):
             raise Error(_("{name} is running: close it first", name=name))
         listed = imports.list_files(files)
-        own = programs.load_recipe(app_dir, name)
+        own = programs.load_pact(app_dir, name)
         wanted = args.executable or own["executable"]
         try:
             executable, desktop = imports.find_main(files, listed, name, wanted, programs.read_desktop)
@@ -168,9 +168,9 @@ def import_(env, app_dir, args):
         entry["packages"] = programs.packages_for(env, files, executable, listed, own["skip_packages"])
         before = set(env.programs)
         # The tags depend on all the libraries, known once they are here: first
-        # those of the program alone, enough for the packages of the recipe.
+        # those of the program alone, enough for the packages of the pact.
         direct = programs.libraries_of(env, files, executable, listed)[0]
-        extra = programs.load_recipe(app_dir, name, direct, listed, os.path.join(files, executable))["packages"]
+        extra = programs.load_pact(app_dir, name, direct, listed, os.path.join(files, executable))["packages"]
         packages = resolve(env, app_dir, before - {name}, {*entry["packages"], *extra})
         if not change(env, packages, args.yes, _("Import {name}?", name=name)):
             confirm(_("Import {name}?", name=name), args.yes)
@@ -206,14 +206,14 @@ def import_game(env, app_dir, args, path):
         need_space(env, os.path.getsize(path) * 2 + (1 << 30))
         print(_("Program: {name} {version} ({file})", name=title, version=found["version"], file=os.path.basename(path)))
         print(_("A Windows game is about to be installed. It runs with your permissions, without isolation."))
-        print(_("There is a recipe for this game.") if os.path.isfile(os.path.join(app_dir, "recipes/programs", name + ".toml"))
-              else _("There is no recipe for this game: it may not work."))
+        print(_("There is a pact for this game.") if os.path.isfile(os.path.join(app_dir, "pacts/programs", name + ".toml"))
+              else _("There is no pact for this game: it may not work."))
         confirm(_("Install {name}?", name=title), args.yes)
         print(_("Preparing Windows for {name} ...", name=title), flush=True)
         compat = os.path.join(work, "proton")
-        recipe = programs.load_recipe(app_dir, name, runner=programs.PROTON)
+        pact = programs.load_pact(app_dir, name, runner=programs.PROTON)
         chosen = next(iter(runners.protons()))
-        entry = windows.install(path, chosen, compat, recipe, title)
+        entry = windows.install(path, chosen, compat, pact, title)
         entry.update(proton=chosen, imported=True, runner=programs.PROTON, title=title, version=found["version"], origin=origin,
                      source=os.path.basename(path), desktop=None, files=[], packages=[], libraries=[], folders=[])
         os.makedirs(programs.folder(env, name))
@@ -293,18 +293,18 @@ def open_(env, app_dir, args):
     return programs.run(env, app_dir, name, args.args)
 
 
-def print_tested(recipe):
-    tested = recipe["tested"]
+def print_tested(pact):
+    tested = pact["tested"]
     if tested:
         print(_("Tested: {version} on {device}: {result}.", **tested))
     else:
         print(_("Nobody has recorded a test of this program: it may not work."))
 
 
-def recipe(env, app_dir, args):
+def pact(env, app_dir, args):
     if args.name not in env.programs:
         raise Error(_("{name} is not installed", name=args.name))
-    found = programs.recipe_of(env, app_dir, args.name)
+    found = programs.pact_of(env, app_dir, args.name)
     print(_("Tags:") + " " + (", ".join(found["tags"]) or "-"))
     for fix in found["fix"]:
         print("- " + fix["symptom"] + "\n    " + _("cause:") + " " + fix["cause"] + "\n    " + _("solution:") + " " + fix["solution"])
@@ -325,7 +325,7 @@ def update(env, app_dir, args):
                 entry["libraries"], _missing, entry["folders"] = programs.libraries_of(
                     env, programs.base_of(env, name), entry["executable"], entry["files"])
             else:
-                entry = programs.find_program(env, name, programs.load_recipe(app_dir, name)["executable"])
+                entry = programs.find_program(env, name, programs.load_pact(app_dir, name)["executable"])
                 entry["libraries"] = programs.libraries_of(env, env.root, entry["executable"])[0]
                 env.programs[name] = entry
             programs.write_menu(env, name, command_path())
@@ -446,7 +446,7 @@ def main(app_dir, argv=None):
     sub = command("runner", _("list, install or remove what runs Windows games (GE-Proton)"), yes=True)
     sub.add_argument("action", nargs="?", choices=("list", "install", "remove"), default="list")
     sub.add_argument("name", nargs="?")
-    command("recipe", _("show the corrections applied to an installed program")).add_argument("name")
+    command("pact", _("show the corrections applied to an installed program")).add_argument("name")
     command("doctor", _("check what ARMistizio needs on this system (read-only)"))
     args = parser.parse_args(argv)
     programs.restore_session()
@@ -472,7 +472,7 @@ def main(app_dir, argv=None):
             return search(env, args)
         if args.command == "list":
             return show(env, args)
-        return {"install": install, "import": import_, "open": open_, "update": update, "remove": remove, "recipe": recipe, "runner": runner, "stop": stop}[args.command](env, app_dir, args)
+        return {"install": install, "import": import_, "open": open_, "update": update, "remove": remove, "pact": pact, "runner": runner, "stop": stop}[args.command](env, app_dir, args)
     except Error as e:
         print(f"armistizio: {e}", file=sys.stderr)
         return 1

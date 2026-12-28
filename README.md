@@ -31,7 +31,7 @@ armistizio stop geany       # chiude (--force: termina subito)
 armistizio list
 armistizio update           # aggiorna programmi e librerie
 armistizio remove geany     # mostra cosa cancella e chiede conferma
-armistizio recipe geany     # mostra le correzioni applicate e il perché
+armistizio pact geany     # mostra le correzioni applicate e il perché
 armistizio doctor           # controlla se il sistema è pronto
 ```
 

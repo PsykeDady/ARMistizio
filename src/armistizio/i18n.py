@@ -58,8 +58,8 @@ ITALIAN = {
     "nothing was changed": "non è stato cambiato nulla",
     "choose one with --executable": "sceglierne uno con --executable",
     # programs
-    "the recipe {file} is not valid: {reason}": "la ricetta {file} non è valida: {reason}",
-    "{name} does not contain {file}: its recipe is for another version": "{name} non contiene {file}: la sua ricetta è per un'altra versione",
+    "the pact {file} is not valid: {reason}": "il patto {file} non è valido: {reason}",
+    "{name} does not contain {file}: its pact is for another version": "{name} non contiene {file}: il suo patto è per un'altra versione",
     "{name} contains no program to start (is it a library?)": "{name} non contiene programmi da avviare (è una libreria?)",
     "{name} contains several commands and none is the main one:": "{name} contiene più comandi e nessuno è quello principale:",
     "{file} is a script for {interpreter}, which is not in the x86 environment: not supported yet": "{file} è uno script per {interpreter}, che non è nell'ambiente x86: non ancora supportato",
@@ -83,7 +83,7 @@ ITALIAN = {
     "Libraries that may be missing:": "Librerie che potrebbero mancare:",
     "{name} is installed. Start it from the menu, or with: armistizio run {name}": "{name} è installato. Avvialo dal menu, oppure con: armistizio run {name}",
     "{name} is installed. Start it with: armistizio run {name}": "{name} è installato. Avvialo con: armistizio run {name}",
-    "Recipes:": "Ricette:",
+    "Pacts:": "Patti:",
     "Reading {file} ...": "Leggo {file} ...",
     "Preparing {file}: only the first time, it can take some minutes.": "Preparo {file}: solo la prima volta, può richiedere qualche minuto.",
     "start the program in a file, importing it if needed": "avvia il programma contenuto in un file, importandolo se serve",
@@ -150,7 +150,7 @@ ITALIAN = {
     "Remove": "Rimuovi",
     "Install": "Installa",
     "Installed": "Installato",
-    "Recipe": "Ricetta",
+    "Pact": "Patto",
     "Log": "Log",
     "Running": "In esecuzione",
     "Starting": "In avvio",
@@ -207,8 +207,8 @@ ITALIAN = {
     "Settings": "Impostazioni",
     "What runs the programs (runners)": "Cosa esegue i programmi (runner)",
     "A Windows game is about to be installed. It runs with your permissions, without isolation.": "Sta per essere installato un gioco per Windows. Gira con i tuoi permessi, senza isolamento.",
-    "There is a recipe for this game.": "Esiste una ricetta per questo gioco.",
-    "There is no recipe for this game: it may not work.": "Non esiste una ricetta per questo gioco: potrebbe non funzionare.",
+    "There is a pact for this game.": "Esiste un patto per questo gioco.",
+    "There is no pact for this game: it may not work.": "Non esiste un patto per questo gioco: potrebbe non funzionare.",
 }
 
 

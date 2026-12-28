@@ -94,10 +94,10 @@ def size_of(folder):
     return total
 
 
-def install(path, chosen, compat, recipe, title):
+def install(path, chosen, compat, pact, title):
     """Run the installer; return what is needed to start the game."""
     os.makedirs(compat)
-    proton, variables = environment(chosen, compat, recipe["env"])
+    proton, variables = environment(chosen, compat, pact["env"])
     game = os.path.join(compat, "pfx/drive_c", GAME)
     total = max(1, os.path.getsize(path) >> 20)
     text = _("Installing {name}, MB", name=title)
@@ -160,9 +160,9 @@ def main_task(game, title):
     raise Error(_("{name} was installed, but the program that starts it was not found", name=title))
 
 
-def command(program, name, recipe, args, display=None):
+def command(program, name, pact, args, display=None):
     """What starts the game, after "proton"; display: its own, see screen.py."""
     path = "C:\\" + GAME + "\\" + program["executable"].replace("/", "\\")
-    size = recipe["fullscreen"] if display else recipe["desktop"]
+    size = pact["fullscreen"] if display else pact["desktop"]
     desktop = ["explorer.exe", f"/desktop={name},{size}"] if size else []
-    return ["waitforexitandrun", *desktop, path, *program["arguments"], *recipe["args"], *args]
+    return ["waitforexitandrun", *desktop, path, *program["arguments"], *pact["args"], *args]

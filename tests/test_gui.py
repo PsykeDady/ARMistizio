@@ -235,7 +235,7 @@ def main():
     picture("5-list")
 
     wait(lambda: not shown("prova è installato"), "message closed")
-    assert "Ricette: default" in backend.recipe("prova") and "Ancora nessun log" in backend.log("prova")
+    assert "Patti: default" in backend.pact("prova") and "Ancora nessun log" in backend.log("prova")
     click("Avvia")
     wait(lambda: shown("SIGSEGV"), "message of a crash")
     click("Chiudi")
@@ -304,7 +304,7 @@ def main():
     wait(lambda: shown("Verranno rimossi"), "confirmation of the removal")
     click("Sì")
     wait(lambda: not backend.programs, "removed")
-    assert backend.recipe("prova") == ""
+    assert backend.pact("prova") == ""
     serious = [w for w in warnings if re.search(r"Error|undefined|Could not convert|not a function|Unable to assign", w)]
     assert not serious, serious
     print("window: all checks passed")

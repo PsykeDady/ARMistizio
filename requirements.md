@@ -2,6 +2,8 @@
 
 Stato: **in sviluppo**, comando da terminale, importazione da file e finestra funzionanti; manca la distribuzione tramite ArchDroid (27/12/2026).
 
+**Patto:** ciò che serve a un programma per PC per andare d'accordo con ARM: impostazioni, librerie e correzioni già pronte.
+
 **Runner:** programma che avvia il software x86. box64 per i programmi Linux, Proton ARM64 (GE-Proton, o quello di Steam) per i giochi Windows.
 
 ## 1. Idea
@@ -15,7 +17,7 @@ L'utente non deve conoscere box64, variabili d'ambiente o librerie.
 ## 2. Uso tipico
 
 1. L'utente apre ARMistizio e trascina dentro un programma per PC.
-2. ARMistizio riconosce il tipo di programma e sceglie la ricetta adatta.
+2. ARMistizio riconosce il tipo di programma e sceglie il patto adatto.
 3. Il programma compare nella libreria e nel menu del desktop, con nome e icona.
 4. Si avvia con un clic, come un programma nativo.
 5. Se va in crash, ARMistizio spiega in parole semplici cosa è successo e propone un rimedio.
@@ -39,15 +41,15 @@ Priorità: **M** = prima versione, **S** = subito dopo, **F** = futuro.
 - **S** Apertura di file e link con il programma scelto.
 - **S** Aggiornare un programma mantenendone i dati.
 
-### Ricette e correzioni
-- **M** Ricette in file di testo: aggiungerne una non richiede di modificare l'app.
-- **M** Ricetta generale, ricette con "tag" condivise da più programmi (GTK 3, Qt 6, Chromium, Electron...) e ricette per singolo programma. I tag sono assegnati da soli in base alle librerie usate.
+### Patti e correzioni
+- **M** Patti in file di testo: aggiungerne uno non richiede di modificare l'app.
+- **M** Patto generale, patti con "tag" condivisi da più programmi (GTK 3, Qt 6, Chromium, Electron...) e patti per singolo programma. I tag sono assegnati da soli in base alle librerie usate.
 - **M** Ogni correzione riporta sintomo, causa e soluzione, per sapere quando si può togliere.
-- **M** Correzioni riutilizzabili fra più ricette (variabili di box64, argomenti, librerie da precaricare, librerie da nascondere).
+- **M** Correzioni riutilizzabili fra più patti (variabili di box64, argomenti, librerie da precaricare, librerie da nascondere).
 - **M** Prima correzione disponibile: libreria di compatibilità per Chromium (vedi `memory.md`).
-- **S** Impostazioni avanzate modificabili per singolo programma, con ritorno ai valori della ricetta.
-- **S** Ricette per programmi specifici e per altre famiglie (Unity, Qt, Java...).
-- **F** Aggiornamento e condivisione delle ricette.
+- **S** Impostazioni avanzate modificabili per singolo programma, con ritorno ai valori del patto.
+- **S** Patti per programmi specifici e per altre famiglie (Unity, Qt, Java...).
+- **F** Aggiornamento e condivisione dei patti.
 
 ### Ambiente x86 e catalogo
 - **M** Ambiente x86 in una cartella separata dal sistema (come un "prefix" di Wine), con librerie condivise fra i programmi e dati separati.
@@ -77,8 +79,8 @@ Priorità: **M** = prima versione, **S** = subito dopo, **F** = futuro.
 - **Nessun root** e nessuna funzione che Android nega: namespace, `binfmt_misc`, FUSE, systemd.
 - **Interfaccia** nativa ARM, coerente con Plasma, usabile con le dita, in italiano e inglese.
 - **Leggera:** la RAM del tablet è condivisa con Android; ARMistizio non deve restare attiva dopo l'avvio di un programma, se non serve.
-- **Onesta:** non promettere compatibilità; indicare per ogni ricetta con quale versione e dispositivo è stata provata.
-- **Sicurezza:** i programmi importati girano con i permessi dell'utente e **senza isolamento**. L'app deve dirlo. Le ricette sono dati, non script arbitrari.
+- **Onesta:** non promettere compatibilità; indicare per ogni patto con quale versione e dispositivo è stato provato.
+- **Sicurezza:** i programmi importati girano con i permessi dell'utente e **senza isolamento**. L'app deve dirlo. I patti sono dati, non script arbitrari.
 
 ## 5. Fuori dall'ambito
 
@@ -105,7 +107,7 @@ Priorità: **M** = prima versione, **S** = subito dopo, **F** = futuro.
 | Nome | ARMistizio (prima GUIBox64) | deciso il 26/12/2026 |
 | Linguaggio | Python | deciso il 26/12/2026 |
 | Interfaccia | PySide6 + Kirigami | deciso il 27/12/2026 |
-| Formato delle ricette | TOML (lettura inclusa in Python) | da confermare |
+| Formato dei patti | TOML (lettura inclusa in Python) | da confermare |
 | Cartella dei dati | `~/.local/share/armistizio/` | da confermare |
 | Distribuzione | casella in ArchDroid, insieme a box64 | da confermare |
 | Licenza | GPL-3.0-or-later, come ArchDroid | deciso il 26/12/2026 |

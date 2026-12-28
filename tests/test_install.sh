@@ -51,7 +51,7 @@ chmod +x "$work/fakebin/sudo"
 home="$work/ho me's & | \\1"
 source_dir="$work/sour ce"
 mkdir -p "$home" "$source_dir"
-cp -r "$repo"/{install.sh,README.md,LICENSE,src,fixes,recipes,tools,data} "$source_dir/"
+cp -r "$repo"/{install.sh,README.md,LICENSE,src,fixes,pacts,tools,data} "$source_dir/"
 
 in_env() {
     env -i PATH="$work/fakebin:$PATH" HOME="$home" LC_ALL=C.UTF-8 TMPDIR="$work" \

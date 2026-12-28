@@ -192,7 +192,7 @@ def plain(text):
 
 
 def find_main(target, files, name, wanted, read_desktop):
-    """(executable, desktop or None). wanted: given by the user or by a recipe."""
+    """(executable, desktop or None). wanted: given by the user or by a pact."""
     real = {}
     for file in files:
         path = os.path.join(target, file)

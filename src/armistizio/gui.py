@@ -125,7 +125,7 @@ class Backend(QObject):
             entry = programs.read_desktop(programs.menu_file(name))
             icon = entry.get("Icon", "application-x-executable")
             try:
-                tested = programs.load_recipe(self.app_dir, name)["tested"]
+                tested = programs.load_pact(self.app_dir, name)["tested"]
             except Error:
                 tested = None
             self.info[name] = {
@@ -176,17 +176,17 @@ class Backend(QObject):
             return _("No log yet: start the program first.")
 
     @Slot(str, result=str)
-    def recipe(self, name):
+    def pact(self, name):
         if name not in self.env.programs:
             return ""
         try:
-            recipe = programs.recipe_of(self.env, self.app_dir, name)
+            pact = programs.pact_of(self.env, self.app_dir, name)
         except Error as e:
             return str(e)
-        lines = [_("Recipes:") + " " + ", ".join([recipe["base"], *recipe["tags"]])]
-        lines.append(_("Tested: {version} on {device}: {result}.", **recipe["tested"]) if recipe["tested"]
+        lines = [_("Pacts:") + " " + ", ".join([pact["base"], *pact["tags"]])]
+        lines.append(_("Tested: {version} on {device}: {result}.", **pact["tested"]) if pact["tested"]
                      else _("Nobody has recorded a test of this program: it may not work."))
-        for fix in recipe["fix"]:
+        for fix in pact["fix"]:
             lines.append(f"\n• {fix['symptom']}\n{_('cause:')} {fix['cause']}\n{_('solution:')} {fix['solution']}")
         return "\n".join(lines)
 

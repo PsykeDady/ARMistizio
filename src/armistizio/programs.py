@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Installed programs: recipe, menu entry, start and removal."""
+"""Installed programs: pact, menu entry, start and removal."""
 
 import configparser
 import contextlib
@@ -31,11 +31,11 @@ def xdg(variable, fallback):
     return value if value.startswith("/") else os.path.expanduser(fallback)
 
 
-def load_recipe(app_dir, name=None, libraries=(), files=(), binary=None, runner=None):
-    """The generic recipe (of the runner), completed by those of the tags that match the
-    libraries, the files or the content of the program, or that its own recipe
+def load_pact(app_dir, name=None, libraries=(), files=(), binary=None, runner=None):
+    """The generic pact (of the runner), completed by those of the tags that match the
+    libraries, the files or the content of the program, or that its own pact
     names, and by its own."""
-    folder_ = os.path.join(app_dir, "recipes")
+    folder_ = os.path.join(app_dir, "pacts")
 
     def read(*path):
         try:
@@ -44,7 +44,7 @@ def load_recipe(app_dir, name=None, libraries=(), files=(), binary=None, runner=
         except FileNotFoundError:
             return {}
         except tomllib.TOMLDecodeError as e:
-            raise Error(_("the recipe {file} is not valid: {reason}", file=os.path.join(*path), reason=e)) from e
+            raise Error(_("the pact {file} is not valid: {reason}", file=os.path.join(*path), reason=e)) from e
 
     own = read("programs", name + ".toml") if name else {}
     if name and not own and os.path.isdir(os.path.join(folder_, "programs")):
@@ -66,20 +66,20 @@ def load_recipe(app_dir, name=None, libraries=(), files=(), binary=None, runner=
                         or any(fnmatch.filter(files, pattern) for pattern in match.get("files", []))
                         or contains(binary, match.get("contents", []))):
                     tags[tag] = data
-    recipe = {"skip_packages": [], "packages": [], "preload": [], "args": [], "env": {}, "fix": []}
+    pact = {"skip_packages": [], "packages": [], "preload": [], "args": [], "env": {}, "fix": []}
     base = "proton" if runner == PROTON else "default"
     for data in (read(base + ".toml"), *tags.values(), own):
-        for key, value in recipe.items():
+        for key, value in pact.items():
             if isinstance(value, list):
                 value += data.get(key, [])
             else:
                 value.update(data.get(key, {}))
-    recipe["base"] = base
-    recipe["tags"] = list(tags)
-    recipe["desktop"], recipe["fullscreen"] = own.get("desktop"), own.get("fullscreen")
-    recipe["tested"] = own.get("tested")
-    recipe["executable"] = own.get("executable")
-    return recipe
+    pact["base"] = base
+    pact["tags"] = list(tags)
+    pact["desktop"], pact["fullscreen"] = own.get("desktop"), own.get("fullscreen")
+    pact["tested"] = own.get("tested")
+    pact["executable"] = own.get("executable")
+    return pact
 
 
 def contains(binary, texts):
@@ -142,7 +142,7 @@ def read_desktop(path):
 
 
 def find_program(env, name, executable=None):
-    """The executable (given by the recipe, or looked for) and the menu entry
+    """The executable (given by the pact, or looked for) and the menu entry
     of a package: {"executable", "desktop"}."""
     files = env.state["packages"][name]["files"]
     commands = [f for f in files if re.fullmatch(r"usr/bin/[^/]+", f)]
@@ -156,7 +156,7 @@ def find_program(env, name, executable=None):
     desktops.sort(key=lambda d: (name not in os.path.basename(d[0]).lower(), len(d[0])))
     if executable:
         if executable not in files:
-            raise Error(_("{name} does not contain {file}: its recipe is for another version", name=name, file=executable))
+            raise Error(_("{name} does not contain {file}: its pact is for another version", name=name, file=executable))
         return {"executable": executable, "desktop": desktops[0][0] if desktops else None}
     for file, entry in desktops:
         command = "usr/bin/" + os.path.basename(entry["Exec"].split()[0].strip('"'))
@@ -253,15 +253,15 @@ def packages_for(env, base, executable, bundled, skip):
     return sorted(set(env.owners(outside).values()) - set(skip))
 
 
-def recipe_of(env, app_dir, name):
-    """The complete recipe of an installed program."""
+def pact_of(env, app_dir, name):
+    """The complete pact of an installed program."""
     program = env.programs[name]
     if is_windows(env, name):
-        return load_recipe(app_dir, name, runner=PROTON)
+        return load_pact(app_dir, name, runner=PROTON)
     base = base_of(env, name)
     # Not recorded by versions before 0.3.
     libraries = program.get("libraries") or libraries_of(env, base, program["executable"])[0]
-    return load_recipe(app_dir, name, libraries, files_of(env, name), os.path.join(base, program["executable"]))
+    return load_pact(app_dir, name, libraries, files_of(env, name), os.path.join(base, program["executable"]))
 
 
 def find_icon(env, name, icon):
@@ -336,7 +336,7 @@ def restore_session():
             os.environ[key] = value
 
 
-def environment_of(env, app_dir, name, recipe):
+def environment_of(env, app_dir, name, pact):
     """Environment variables of a program. HOME stays the user's: settings and
     caches go to the program's folder, documents are where they always are."""
     fixes = os.path.join(app_dir, "fixes")
@@ -358,9 +358,9 @@ def environment_of(env, app_dir, name, recipe):
         "XDG_DATA_DIRS": ":".join([data, os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share",
                                    env.root + "/usr/share"]),
     }
-    if recipe["preload"]:
-        variables["BOX64_LD_PRELOAD"] = ":".join(os.path.join(fixes, lib) for lib in recipe["preload"])
-    for key, value in recipe["env"].items():
+    if pact["preload"]:
+        variables["BOX64_LD_PRELOAD"] = ":".join(os.path.join(fixes, lib) for lib in pact["preload"])
+    for key, value in pact["env"].items():
         variables[key] = value.replace("{root}", env.root).replace("{fixes}", fixes)
         if not value:
             del variables[key]
@@ -431,13 +431,13 @@ def run(env, app_dir, name, args):
     """Start a program and wait for it; return its exit status."""
     if name not in env.programs:
         raise Error(_('{name} is not installed; try "armistizio install {name}"', name=name))
-    recipe = recipe_of(env, app_dir, name)
+    pact = pact_of(env, app_dir, name)
     own = folder(env, name)
     if is_windows(env, name):
         if name in processes(env):  # Proton would wait for its end, in silence
             raise Error(_("{name} is already running", name=title_of(env, name)))
-        with screen.dedicated(recipe["fullscreen"]) as display:
-            return start(env, name, *windows_command(env, name, recipe, args, display))
+        with screen.dedicated(pact["fullscreen"]) as display:
+            return start(env, name, *windows_command(env, name, pact, args, display))
     if not shutil.which(RUNNER):
         raise Error(advice(RUNNER))
     executable = env.programs[name]["executable"]
@@ -448,17 +448,17 @@ def run(env, app_dir, name, args):
         command.append(path)
     for part in ("config", "data", "cache", "state"):
         os.makedirs(os.path.join(own, part), exist_ok=True)
-    return start(env, name, [*command, *recipe["args"], *args], environment_of(env, app_dir, name, recipe))
+    return start(env, name, [*command, *pact["args"], *args], environment_of(env, app_dir, name, pact))
 
 
-def windows_command(env, name, recipe, args, display=None):
+def windows_command(env, name, pact, args, display=None):
     """(command, variables, folder to start in) of a Windows game."""
     program = env.programs[name]
     proton, variables = windows.environment(program.get("proton", "steam"), os.path.join(folder(env, name), "proton"),
-                                            {**recipe["env"], "ARMISTIZIO_ROOT": env.root, "ARMISTIZIO_PROGRAM": name})
+                                            {**pact["env"], "ARMISTIZIO_ROOT": env.root, "ARMISTIZIO_PROGRAM": name})
     if display:
         variables["DISPLAY"] = display
-    return ([os.path.join(proton, "proton"), *windows.command(program, name, recipe, args, display)], variables,
+    return ([os.path.join(proton, "proton"), *windows.command(program, name, pact, args, display)], variables,
             os.path.join(base_of(env, name), program["directory"]))
 
 

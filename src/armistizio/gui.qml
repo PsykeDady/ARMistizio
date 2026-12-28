@@ -349,9 +349,9 @@ Kirigami.ApplicationWindow {
                             QQC2.Menu {
                                 id: menu
                                 QQC2.MenuItem {
-                                    text: root.t("Recipe")
+                                    text: root.t("Pact")
                                     icon.name: "documentinfo"
-                                    onTriggered: textDialog.show(item.modelData.title, root.backend.recipe(item.modelData.name), false)
+                                    onTriggered: textDialog.show(item.modelData.title, root.backend.pact(item.modelData.name), false)
                                 }
                                 QQC2.MenuItem {
                                     text: root.t("Log")

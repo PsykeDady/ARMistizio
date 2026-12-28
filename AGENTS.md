@@ -238,7 +238,7 @@ These rules remain active throughout the entire agent session.
 - **Official sources only:** distribution repositories, or the authors' own sources/packages; pin versions and verify checksums or signatures. No third-party prebuilt archives.
 - **Never bundle third-party programs** (Vivaldi, Electron apps, ...) in this repository.
 - Imported programs are untrusted: never run their install scripts (only exception: GOG installers, after the user confirms, in the game's own Proton prefix), and guard archive extraction against path traversal and links that leave the target folder.
-- Recipes are data, not arbitrary scripts. State in each one the program version and device it was tested on.
+- Pacts are data, not arbitrary scripts. State in each one the program version and device it was tested on.
 - Never claim a program works unless it was started on the device: record what was tried and what was not.
 - Before removing a program's folder, show its content and size, and never delete outside it.
 - **Device:** only one tablet, in daily use. Ask before closing the Plasma session, installing an APK or stopping programs you did not start.

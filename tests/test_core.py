@@ -96,8 +96,8 @@ class Core(unittest.TestCase):
         self.mirror = os.path.join(self.dir, "mirror")
         self.data = os.path.join(self.dir, "da ta")
         self.app = os.path.join(self.dir, "app")
-        shutil.copytree(os.path.join(REPO, "recipes"), self.app + "/recipes")
-        with open(self.app + "/recipes/default.toml", "w", encoding="utf-8") as f:
+        shutil.copytree(os.path.join(REPO, "pacts"), self.app + "/pacts")
+        with open(self.app + "/pacts/default.toml", "w", encoding="utf-8") as f:
             f.write('skip_packages = ["system"]\n[env]\nBOX64_LD_LIBRARY_PATH = "{root}/usr/lib"\n')
         patch = mock.patch.dict(os.environ, {"XDG_DATA_HOME": self.data, "HOME": self.dir, "LC_ALL": "C"})
         patch.start()
@@ -255,47 +255,47 @@ class Core(unittest.TestCase):
             with self.subTest(name), self.assertRaisesRegex(Error, "not a package name"):
                 self.do("install", name=name)
 
-    def test_recipes(self):
-        with open(self.app + "/recipes/tags/shared.toml", "w", encoding="utf-8") as f:
+    def test_pacts(self):
+        with open(self.app + "/pacts/tags/shared.toml", "w", encoding="utf-8") as f:
             f.write('preload = ["b.so"]\n[match]\nlibraries = ["libshare.so.1"]\n[env]\nA = "tag"\nB = "tag"\n')
-        with open(self.app + "/recipes/tags/other.toml", "w", encoding="utf-8") as f:
+        with open(self.app + "/pacts/tags/other.toml", "w", encoding="utf-8") as f:
             f.write('[match]\nlibraries = ["libother.so"]\n[env]\nC = "other"\n')
-        with open(self.app + "/recipes/programs/one.toml", "w", encoding="utf-8") as f:
+        with open(self.app + "/pacts/programs/one.toml", "w", encoding="utf-8") as f:
             f.write('packages = ["extra"]\npreload = ["c.so"]\n[env]\nB = "program {root}"\n')
-        with open(self.app + "/recipes/programs/two.toml", "w", encoding="utf-8") as f:
+        with open(self.app + "/pacts/programs/two.toml", "w", encoding="utf-8") as f:
             f.write('tags = ["other"]\n')
         self.packages["extra"] = ("1-1", {"usr/lib/extra": "x"}, [])
         self.publish()
         self.assertIn("default, shared", self.do("install", name="one"))
         self.assertIn("default, other, shared", self.do("install", name="two"))
-        self.assertTrue(os.path.exists(self.path("usr/lib/extra")), "extra package of the recipe")
-        one = programs.recipe_of(self.env(), self.app, "one")
+        self.assertTrue(os.path.exists(self.path("usr/lib/extra")), "extra package of the pact")
+        one = programs.pact_of(self.env(), self.app, "one")
         self.assertEqual((one["tags"], one["preload"]), (["shared"], ["b.so", "c.so"]))
         variables = programs.environment_of(self.env(), self.app, "one", one)
         self.assertEqual((variables["A"], variables["B"]), ("tag", "program " + self.env().root))
         self.assertNotIn("C", variables)
         env = self.env()  # as installed by version 0.2
         del env.programs["one"]["libraries"]
-        self.assertEqual(programs.recipe_of(env, self.app, "one")["tags"], ["shared"])
+        self.assertEqual(programs.pact_of(env, self.app, "one")["tags"], ["shared"])
         self.do("remove", name="one")
         self.assertFalse(os.path.exists(self.path("usr/lib/extra")))
 
-    def test_shipped_recipes(self):
+    def test_shipped_pacts(self):
         for files in (["chrome_crashpad_handler"], ["opt/x/chrome_crashpad_handler"]):
-            self.assertEqual(programs.load_recipe(REPO, "x", files=files)["tags"], ["chromium"])
-        electron = programs.load_recipe(REPO, "x", files=["opt/x/chrome_crashpad_handler", "opt/x/resources/app.asar"])
+            self.assertEqual(programs.load_pact(REPO, "x", files=files)["tags"], ["chromium"])
+        electron = programs.load_pact(REPO, "x", files=["opt/x/chrome_crashpad_handler", "opt/x/resources/app.asar"])
         self.assertEqual((electron["tags"], electron["env"]["BOX64_MALLOC_HACK"]), (["chromium", "electron"], "1"))
-        self.assertEqual(programs.load_recipe(REPO, "vivaldi-stable")["executable"], "opt/vivaldi/vivaldi-bin")
+        self.assertEqual(programs.load_pact(REPO, "vivaldi-stable")["executable"], "opt/vivaldi/vivaldi-bin")
         with open(self.dir + "/rust", "wb") as f:
             f.write(b"..XcmsAddColorSpace..")
-        self.assertEqual(programs.load_recipe(REPO, "x", binary=self.dir + "/rust")["tags"], ["winit"])
-        recipes = os.path.join(REPO, "recipes")
-        names = [f[:-5] for f in os.listdir(recipes + "/programs")]
+        self.assertEqual(programs.load_pact(REPO, "x", binary=self.dir + "/rust")["tags"], ["winit"])
+        pacts = os.path.join(REPO, "pacts")
+        names = [f[:-5] for f in os.listdir(pacts + "/programs")]
         libraries = ["libgtk-3.so.0", "libQt6Core.so.6"]
         with open(os.path.join(REPO, "tools/build.py"), encoding="utf-8") as f:
             build = f.read()
         for name in names:
-            found = programs.load_recipe(REPO, name, libraries)
+            found = programs.load_pact(REPO, name, libraries)
             self.assertEqual(found["tags"], ["gtk3", "qt6"] + ["webkitgtk"] * (name == "lutris"))
             for library in found["preload"]:
                 self.assertIn(f'"{library}"', build)
@@ -478,7 +478,7 @@ void go(char **stack) { execv(stack[2], stack + 2); __asm__ volatile("syscall" :
            "-o", self.dir + "/e", self.dir + "/e.c", self.dir + "/libc.so.6")
         os.mkdir(self.app + "/fixes")
         sh(*build.CLANG, "-o", self.app + "/fixes/libexecfix.so", os.path.join(REPO, "fixes/execfix.c"))
-        with open(self.app + "/recipes/programs/launcher.toml", "w", encoding="utf-8") as f:
+        with open(self.app + "/pacts/programs/launcher.toml", "w", encoding="utf-8") as f:
             f.write('preload = ["libexecfix.so"]\n')
         with open(self.dir + "/e", "rb") as f:
             self.load(self.tar("launcher.tar.gz", {"launcher": f.read()}))
@@ -598,7 +598,7 @@ fi
                     self.load(path)
             self.assertEqual(self.env().programs, {})
             said = self.load(good)
-            self.assertIn("There is no recipe", said)
+            self.assertIn("There is no pact", said)
             self.assertNotIn("GOG", said)
             env = self.env()
             game = env.programs["old-game-2"]
@@ -644,10 +644,10 @@ fi
             self.assertLess(time.monotonic() - begin, 10)
         with open(self.dir + "/said", encoding="utf-8") as f:
             self.assertIn("-geometry 640x512 -fullscreen", f.read())
-        recipe = {"desktop": None, "fullscreen": "640x480", "args": []}
+        pact = {"desktop": None, "fullscreen": "640x480", "args": []}
         program = {"executable": "A.exe", "arguments": []}
-        self.assertIn("/desktop=g,640x480", windows.command(program, "g", recipe, [], ":77"))
-        self.assertNotIn("explorer.exe", windows.command(program, "g", recipe, []))
+        self.assertIn("/desktop=g,640x480", windows.command(program, "g", pact, [], ":77"))
+        self.assertNotIn("explorer.exe", windows.command(program, "g", pact, []))
 
     def test_runner(self):
         import hashlib
