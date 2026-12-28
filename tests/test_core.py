@@ -24,7 +24,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(REPO, "src"))
 
-from armistizio import cli, doctor, elf, i18n, imports, programs, runners, windows  # noqa: E402
+from armistizio import cli, doctor, elf, i18n, imports, programs, runners, screen, windows  # noqa: E402
 from armistizio.environment import Environment, Error  # noqa: E402
 
 CLANG = ["clang", "--target=x86_64-linux-gnu", "-O1", "-ffreestanding", "-fno-stack-protector",
@@ -597,7 +597,9 @@ fi
                 with self.subTest(path), self.assertRaisesRegex(Error, text):
                     self.load(path)
             self.assertEqual(self.env().programs, {})
-            self.load(good)
+            said = self.load(good)
+            self.assertIn("There is no recipe", said)
+            self.assertNotIn("GOG", said)
             env = self.env()
             game = env.programs["old-game-2"]
             self.assertEqual(game["proton"], "steam")
@@ -618,6 +620,34 @@ fi
             cli.remove(env, self.app, types.SimpleNamespace(name="old-game-2", yes=True, keep_data=False))
             self.assertFalse(os.path.exists(programs.folder(env, "old-game-2")))
             self.assertFalse(os.path.exists(programs.menu_file("old-game-2")))
+
+    def test_screen(self):
+        for shape, size in (((2400, 1920), (640, 512)), ((1920, 1080), (853, 480)), ((1600, 1200), (640, 480)), (None, (640, 480))):
+            self.assertEqual(screen.around(640, 480, shape), size)
+        # Without a Wayland desktop, or without the setting: as before.
+        with mock.patch.dict(os.environ), screen.dedicated(None) as none:
+            os.environ.pop("WAYLAND_DISPLAY", None)
+            self.assertIsNone(none)
+            with screen.dedicated("640x480") as display:
+                self.assertIsNone(display)
+        # In place of Xwayland: says its number, and has to be ended.
+        fake = os.path.join(self.dir, "bin")
+        os.mkdir(fake)
+        with open(fake + "/Xwayland", "w", encoding="utf-8") as f:
+            f.write(f'#!/bin/bash\necho "$*" >{self.dir!r}/said; echo 77 >&$2; exec sleep 60\n')
+        os.chmod(fake + "/Xwayland", 0o755)
+        with mock.patch.dict(os.environ, {"WAYLAND_DISPLAY": "x", "PATH": fake + ":" + os.environ["PATH"]}), \
+                mock.patch.object(screen, "size_of_screen", lambda: (2400, 1920)), mock.patch.object(screen, "center"):
+            begin = time.monotonic()
+            with screen.dedicated("640x480") as display:
+                self.assertEqual(display, ":77")
+            self.assertLess(time.monotonic() - begin, 10)
+        with open(self.dir + "/said", encoding="utf-8") as f:
+            self.assertIn("-geometry 640x512 -fullscreen", f.read())
+        recipe = {"desktop": None, "fullscreen": "640x480", "args": []}
+        program = {"executable": "A.exe", "arguments": []}
+        self.assertIn("/desktop=g,640x480", windows.command(program, "g", recipe, [], ":77"))
+        self.assertNotIn("explorer.exe", windows.command(program, "g", recipe, []))
 
     def test_runner(self):
         import hashlib

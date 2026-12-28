@@ -1,6 +1,9 @@
 # Applied to every Windows game, in place of default.toml. Then the recipe of
-# the game (programs/), which may also have: desktop = "WIDTHxHEIGHT", to run
-# it in a window of that size that the game takes for the whole screen.
+# the game (programs/), which may also have: fullscreen = "WIDTHxHEIGHT", for
+# old games: a display of that size, enlarged by the desktop (screen.py); or
+# desktop = "WIDTHxHEIGHT", to run
+# it in a window of that size that the game takes for the whole screen. Only
+# for games that do not work full screen: that window is never enlarged.
 
 [env]
 FEX_X87REDUCEDPRECISION = "0"

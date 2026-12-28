@@ -173,8 +173,6 @@ ITALIAN = {
     "Only local files can be imported.": "Si possono importare solo file locali.",
     "Another operation is in progress: wait for it to finish.": "È in corso un'altra operazione: aspetta che finisca.",
     "import a program from a folder, an archive, a .deb, an AppImage or a GOG installer": "importa un programma da una cartella, un archivio, un .deb, un'AppImage o un installer GOG",
-    "It is a Windows game: its installer will run now, then the game, through Proton. Experimental.": "È un gioco per Windows: ora verrà eseguito il suo installer, poi il gioco, tramite Proton. Funzione sperimentale.",
-    "Windows games run with your permissions, without isolation: install only files downloaded from gog.com.": "I giochi per Windows girano con i tuoi permessi, senza isolamento: installa solo file scaricati da gog.com.",
     "Preparing Windows for {name} ...": "Preparo Windows per {name} ...",
     "{name} is already installed. To install it again remove it first, after copying the saves you want to keep from {folder}": "{name} è già installato. Per reinstallarlo prima rimuovilo, dopo aver copiato i salvataggi che vuoi tenere da {folder}",
     "the saves of {name} are among its files: copy those you want to keep from {folder}, then remove it without --keep-data": "i salvataggi di {name} sono fra i suoi file: copia quelli che vuoi tenere da {folder}, poi rimuovilo senza --keep-data",
@@ -208,6 +206,9 @@ ITALIAN = {
     "Managed by Steam; used for new games only without GE-Proton.": "Gestito da Steam; usato per i nuovi giochi solo se manca GE-Proton.",
     "Settings": "Impostazioni",
     "What runs the programs (runners)": "Cosa esegue i programmi (runner)",
+    "A Windows game is about to be installed. It runs with your permissions, without isolation.": "Sta per essere installato un gioco per Windows. Gira con i tuoi permessi, senza isolamento.",
+    "There is a recipe for this game.": "Esiste una ricetta per questo gioco.",
+    "There is no recipe for this game: it may not work.": "Non esiste una ricetta per questo gioco: potrebbe non funzionare.",
 }
 
 

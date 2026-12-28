@@ -46,6 +46,7 @@ try:
             from armistizio.doctor import advice
             raise Error(advice("unsquashfs"))
         if "bad" in rest[-1]:
+            print("riga del log")
             raise Error("il file è danneggiato")
         print("Leggo il file")
         path = choose("Quale?", ["bin/a", "bin/b"])
@@ -118,6 +119,15 @@ def main():
             assert time.monotonic() < end, f"timeout: {what}; {warnings}"
             QTest.qWait(30)
 
+    def readable(*texts):
+        """The texts are one under the other, above the button of the dialog."""
+        def ordered():
+            places = [shown(text)[-1] for text in (*texts, "Chiudi") if shown(text)]
+            tops = [i.mapToScene(QPointF(0, 0)).y() for i in places]
+            return len(places) == len(texts) + 1 and all(
+                top + item.height() <= after + 1 for top, item, after in zip(tops, places, tops[1:]))
+        wait(ordered, f"{texts} readable")
+
     def picture(name):
         if pictures:
             QTest.qWait(300)
@@ -150,6 +160,10 @@ def main():
     picture("1-empty")
     backend.importUrl(QUrl.fromLocalFile("/x/bad.deb"))
     wait(lambda: shown("danneggiato"), "message of a failed import")
+    wait(lambda: not backend.busy and shown("riga del log"), "log of a failed import")
+    readable("il file è danneggiato", "riga del log")
+    texts = {i.property("text") for i in shown("danneggiato")}
+    assert texts == {"il file è danneggiato"}, texts
     picture("2-error")
     click("Chiudi")
     wait(lambda: not shown("danneggiato"), "message closed")
@@ -213,6 +227,9 @@ def main():
     click("Sì")
     wait(lambda: backend.programs, "program in the list")
     assert backend.env.programs["prova"]["executable"] == "bin/b"
+    wait(lambda: shown("prova è installato"), "log of the import")
+    readable("Importa good.deb", "prova è installato")
+    picture("4-done")
     click("Chiudi")
     wait(lambda: shown("Avvia"), "back to the installed programs")
     picture("5-list")

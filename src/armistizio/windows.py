@@ -160,8 +160,9 @@ def main_task(game, title):
     raise Error(_("{name} was installed, but the program that starts it was not found", name=title))
 
 
-def command(program, name, recipe, args):
-    """What starts the game, after "proton"."""
+def command(program, name, recipe, args, display=None):
+    """What starts the game, after "proton"; display: its own, see screen.py."""
     path = "C:\\" + GAME + "\\" + program["executable"].replace("/", "\\")
-    desktop = ["explorer.exe", f"/desktop={name},{recipe['desktop']}"] if recipe["desktop"] else []
+    size = recipe["fullscreen"] if display else recipe["desktop"]
+    desktop = ["explorer.exe", f"/desktop={name},{size}"] if size else []
     return ["waitforexitandrun", *desktop, path, *program["arguments"], *recipe["args"], *args]

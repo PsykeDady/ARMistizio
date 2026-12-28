@@ -16,7 +16,7 @@ import time
 import tomllib
 from datetime import datetime
 
-from . import elf, runners, windows
+from . import elf, runners, screen, windows
 from .doctor import advice
 from .environment import NATIVE, Error
 from .i18n import _
@@ -76,7 +76,7 @@ def load_recipe(app_dir, name=None, libraries=(), files=(), binary=None, runner=
                 value.update(data.get(key, {}))
     recipe["base"] = base
     recipe["tags"] = list(tags)
-    recipe["desktop"] = own.get("desktop")
+    recipe["desktop"], recipe["fullscreen"] = own.get("desktop"), own.get("fullscreen")
     recipe["tested"] = own.get("tested")
     recipe["executable"] = own.get("executable")
     return recipe
@@ -434,7 +434,10 @@ def run(env, app_dir, name, args):
     recipe = recipe_of(env, app_dir, name)
     own = folder(env, name)
     if is_windows(env, name):
-        return start(env, name, *windows_command(env, name, recipe, args))
+        if name in processes(env):  # Proton would wait for its end, in silence
+            raise Error(_("{name} is already running", name=title_of(env, name)))
+        with screen.dedicated(recipe["fullscreen"]) as display:
+            return start(env, name, *windows_command(env, name, recipe, args, display))
     if not shutil.which(RUNNER):
         raise Error(advice(RUNNER))
     executable = env.programs[name]["executable"]
@@ -448,14 +451,14 @@ def run(env, app_dir, name, args):
     return start(env, name, [*command, *recipe["args"], *args], environment_of(env, app_dir, name, recipe))
 
 
-def windows_command(env, name, recipe, args):
+def windows_command(env, name, recipe, args, display=None):
     """(command, variables, folder to start in) of a Windows game."""
-    if name in processes(env):  # Proton would wait for its end, in silence
-        raise Error(_("{name} is already running", name=title_of(env, name)))
     program = env.programs[name]
     proton, variables = windows.environment(program.get("proton", "steam"), os.path.join(folder(env, name), "proton"),
                                             {**recipe["env"], "ARMISTIZIO_ROOT": env.root, "ARMISTIZIO_PROGRAM": name})
-    return ([os.path.join(proton, "proton"), *windows.command(program, name, recipe, args)], variables,
+    if display:
+        variables["DISPLAY"] = display
+    return ([os.path.join(proton, "proton"), *windows.command(program, name, recipe, args, display)], variables,
             os.path.join(base_of(env, name), program["directory"]))
 
 

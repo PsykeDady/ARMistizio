@@ -1,11 +1,11 @@
-desktop = "640x480"  # its only resolution
+fullscreen = "640x480"  # its only resolution
 
 [tested]
 version = "2.1.0.42"
 device = "HONOR ROD2-W09, Arch Linux ARM under PRoot, Proton 11.0-3 (ARM64) and GE-Proton11-20"
-result = "installation, menu, new game, 3D world and sound work; saves and long use not tried; with GE-Proton only installation and start"
+result = "installation, play, sound and saves work; full screen up to the 3D world; the I key does not answer"
 
 [[fix]]
-symptom = "black screen, or stuck on the first logo"
-cause = "the game changes the screen to 640x480; seen on a test display without a window manager"
-solution = "desktop = 640x480: a window that the game takes for the screen"
+symptom = "full screen: jerky video, crackling sound, tiny pointer"
+cause = "Proton enlarges the pictures before giving them to Xwayland, which copies them with the processor when it has no GPU (Android): 345% of processor instead of 123%"
+solution = "fullscreen = 640x480: a small display for the game, enlarged by the desktop"

@@ -49,7 +49,11 @@ Kirigami.ApplicationWindow {
             choiceDialog.open()
         }
         function onFinished(success, text) {
-            textDialog.show(root.t(success ? "Done" : "Something went wrong"), text, false)
+            // The error is what matters: outside the log, and alone without one.
+            const at = success ? text.length : Math.max(0, ("\n" + text).lastIndexOf("\narmistizio: "))
+            textDialog.show(root.t(success ? "Done" : "Something went wrong"),
+                            success ? root.backend.work : text.slice(at).replace(/^armistizio: /, ""), false)
+            textDialog.log = text.slice(0, at).trim()
         }
         function onInstalled() { root.show(0) }
         function onMessage(title, text) { textDialog.show(title, text, false) }
@@ -116,15 +120,15 @@ Kirigami.ApplicationWindow {
     Kirigami.Dialog {
         id: textDialog
         property string text
-        property bool code: false
-        readonly property string command: code ? "" : root.backend.commandIn(text)
-        function show(title, text, code) {
+        property string log  // shown as in a terminal
+        readonly property string command: root.backend.commandIn(text)
+        function show(title, text, isLog) {
             textDialog.title = title
-            textDialog.text = text
-            textDialog.code = code
+            textDialog.text = isLog ? "" : text
+            textDialog.log = isLog ? text : ""
             open()
         }
-        preferredWidth: Kirigami.Units.gridUnit * (code ? 40 : 30)
+        preferredWidth: Kirigami.Units.gridUnit * (log !== "" ? 40 : 30)
         padding: Kirigami.Units.largeSpacing
         standardButtons: Kirigami.Dialog.Close
         customFooterActions: [
@@ -135,11 +139,38 @@ Kirigami.ApplicationWindow {
                 onTriggered: root.backend.copy(textDialog.command)
             }
         ]
-        Kirigami.SelectableLabel {
-            text: textDialog.text
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
-            font.family: textDialog.code ? "monospace" : Kirigami.Theme.defaultFont.family
+        // Not a layout: its height would still be zero when the dialog opens.
+        Item {
+            implicitHeight: (textDialog.text !== "" ? plainLabel.implicitHeight : 0) + (logBox.visible_ ? logBox.height : 0)
+                            + (textDialog.text !== "" && logBox.visible_ ? Kirigami.Units.largeSpacing : 0)
+            Kirigami.SelectableLabel {
+                id: plainLabel
+                width: parent.width
+                text: textDialog.text
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+            }
+            Rectangle {
+                id: logBox
+                readonly property bool visible_: textDialog.log !== ""
+                visible: visible_
+                anchors.bottom: parent.bottom
+                width: parent.width
+                height: logLabel.implicitHeight + Kirigami.Units.largeSpacing * 2
+                radius: Kirigami.Units.cornerRadius
+                color: "#1b1e20"  // of a terminal, also with a light theme
+                Kirigami.SelectableLabel {
+                    id: logLabel
+                    x: Kirigami.Units.largeSpacing
+                    y: Kirigami.Units.largeSpacing
+                    width: parent.width - 2 * x
+                    text: textDialog.log
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: "#fcfcfc"
+                    font.family: "monospace"
+                }
+            }
         }
     }
 

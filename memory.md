@@ -128,15 +128,18 @@ Tested on the tablet, 30 s runs. X11: window with `prova.c` open at ~6 s, no cra
 ## Windows games with ARM Proton [V 2026-12-28, experimental]
 Stages: (1) by hand, done; (2) GOG offline installers, done: `src/armistizio/windows.py` (detection, install, start), `cli.import_game`, `runner = "proton"` in the state entry, `recipes/proton.toml` instead of default+tags, `desktop` key in program recipes; (3) TODO Lutris: hand `umu-run` to our runner. Then: other installers, plain `.exe`, several setup files (`-1.bin`) and DLCs untested.
 - Prefix `programs/NAME/proton/pfx`, game in `drive_c/Game` WITH ITS SAVES: so no reinstall over it and no `--keep-data`. Needs Steam's "Proton * (ARM64)"; ArchDroid shims used if present. Detection: Inno marker + version fields (CompanyName GOG*); GOG Galaxy stub refused with instructions.
-- Verified in a scratch library with Xwayland: import of M&M VI 71 s, start, stop, restart. Not tried: Plasma session, window upscaling.
+- Verified in a scratch library with Xwayland: import of M&M VI 71 s, start, stop, restart. 
 - Runners [0.7.0]: `src/armistizio/runners.py`, `armistizio runner list|install|remove`, Settings page (`settingsPage` in `gui.qml`). GE-Proton pinned (URL, size, SHA-512 in `runners.GE`), unpacked in `<data>/runners/`; preferred for new games, else Steam's; none: the import offers it. Each game keeps its own (`proton` in its entry; absent = "steam"); in use = not removable.
 - GE-Proton11-20 aarch64 verified with M&M VI (download, install, start, stop; ArchDroid shims work with it too). Needs `PROTONFIXES_DISABLE=1`: its check reads `/proc/sys/fs/file-max`, forbidden by Android. Moving a game to another Proton: not offered.
-- 0.7.0 still to do: x86 `PYTHONHOME` reaching native python3 scripts (`fixes/execfix.c`), bigger game window.
+- 0.7.0 still to do: x86 `PYTHONHOME` reaching native python3 scripts (`fixes/execfix.c`).
 - Proton exits with 256-N when ended by signal N.
 - Proton starts without Steam: `LD_PRELOAD` = ArchDroid's `proton-shim.so:steam-shim.so`, `STEAM_COMPAT_DATA_PATH`, `STEAM_COMPAT_CLIENT_INSTALL_PATH`, `SteamAppId=0`. New prefix 24 s. Working example: `~/Games/mm6/gioca.sh` (operator's folder).
 - `FEX_X87REDUCEDPRECISION=0` REQUIRED for Inno Setup/Delphi: Proton's default rounds text copied through x87 ("C:\\inst\\setup.exe" → "D:\\inst\\setup0exe", "path not found").
 - GOG installer: `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR=...`, 54 s for 532 MB; `goggame-ID.info` in the game folder names the executable (`playTasks`, `isPrimary`).
-- Old full-screen game: Wine desktop (`explorer.exe /desktop=NAME,640x480 GAME.exe`); without it stuck or black on a bare Xwayland. Reached the 3D world. Not tried: movement, sound, saves, speed, Plasma session.
+- Old full-screen games: recipe key `fullscreen = "640x480"` → `src/armistizio/screen.py`: own rootful `Xwayland -fullscreen` of that size (widened to the shape of the screen), Wine desktop inside, window centred by a thread; KWin enlarges it with the GPU. Measured in the real session with M&M VI: 123% CPU in videos, 191% in 3D, ~30 frames/s, clicks exact. Fallback without Wayland: Proton full screen.
+- Why not Proton's own enlarging: Xwayland has no GPU here (`MESA_VK_WSI_DEBUG=sw`), each 2400x1920 picture is copied by the CPU: 345%, jerky, crackling sound. `PROTON_ENABLE_WAYLAND=1`: stops after a few frames. `desktop` key: fixed small window, never enlarged.
+- Testing under KWin without the session: `dbus-run-session kwin_wayland --virtual --width --height --scale 2 --xwayland --exit-with-session SCRIPT`; screenshots through KWin crash it (read the window with XGetImage); XTest keys need `[Xwayland] XwaylandEisNoPrompt=true` in kwinrc, the pointer does not move.
+- Operator played M&M VI (GE-Proton): sound, saves, keys work; the I key does not: to look at later (game in English? DirectInput layout?).
 - `waitforexitandrun` waits for the prefix's old wineserver: end it with `wineserver -k` (own WINEPREFIX only).
 - Lutris' own way fails: umu-run gets the native python3 with our x86 `PYTHONHOME` ("zlib not available") [to fix for all scripts run by native interpreters]; then it wants a container (no namespaces).
 
