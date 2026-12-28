@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-from . import __version__, imports, patches, programs, runners, windows
+from . import __version__, copies, imports, programs, runners, settings, windows
 from .doctor import KIRIGAMI, advice, doctor, install_command, missing
 from .environment import Environment, Error
 from .i18n import _
@@ -21,6 +21,9 @@ def human(size):
         if size < 1024 or unit == "GiB":
             return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
         size /= 1024
+
+
+TOOLS = 4  # programs opened in an environment that are remembered
 
 
 def tree_size(path):
@@ -210,7 +213,7 @@ def import_windows(env, app_dir, args, path):
         print(_("There is a pact for it.") if os.path.isfile(os.path.join(app_dir, "pacts/programs", name + ".toml"))
               else _("There is no pact for it: it may not work."))
         if not game and any(programs.is_game(env, n) for n in env.programs):
-            print(_("If it is a patch for an installed game, answer no and use \"Apply a patch\" in the menu of the game."))
+            print(_("If it is meant for an installed game (patch, editor), answer no and use \"Open a program in this environment\" in the menu of the game."))
         confirm(_("Install {name}?", name=title), args.yes)
         print(_("Preparing Windows for {name} ...", name=title), flush=True)
         compat = os.path.join(work, "proton")
@@ -232,42 +235,62 @@ def import_windows(env, app_dir, args, path):
     return 0
 
 
-def patch(env, app_dir, args):
-    """Run a patch (a translation, a correction) on an installed game, or undo them all."""
+def inside(env, app_dir, args):
+    """Open a Windows program (patch, editor, tool) in the environment of an installed one."""
     name = args.name
     if name not in env.programs:
         raise Error(_("{name} is not installed", name=name))
     title = programs.title_of(env, name)
-    if not programs.is_game(env, name):
-        raise Error(_("{name} is not a Windows game", name=title))
-    if not args.undo and not args.file:
-        raise Error(_("say which file is the patch, or --undo"))
+    if not programs.is_windows(env, name):
+        raise Error(_("{name} is not a Windows program", name=title))
+    if not (args.undo or args.drop or args.file):
+        raise Error(_("say which program to open"))
     with env.lock(), imports.staging(env.data) as (_files, work):
         if name in programs.processes(env):
             raise Error(_("{name} is running: close it first", name=title))
-        program, pact = env.programs[name], programs.pact_of(env, app_dir, name)
-        if args.undo:
+        program = env.programs[name]
+        if args.undo or args.drop:
             if not program.get("patches"):
-                raise Error(_("{name} has no patches", name=title))
+                raise Error(_("there is no copy of {name}", name=title))
+            if args.drop:
+                print(_("The copy of {name} takes {size}. {name} stays as it is now.", name=title, size=human(tree_size(copies.folder(env, name)))))
+                confirm(_("Delete the copy?"), args.yes)
+                copies.drop(env, name)
+                print(_("Copy deleted."))
+                return 0
+            pact = programs.pact_of(env, app_dir, name)
             print(_("{name} goes back to how it was before: {patches}", name=title, patches=", ".join(program["patches"])))
             print(_("The saves are kept.") if pact["saves"] else
-                  _("ARMistizio does not know where this game keeps its saves: those made after the patch may be lost. Copy them first from {folder}",
-                    folder=programs.base_of(env, name)))
-            confirm(_("Undo the patches of {name}?", name=title), args.yes)
-            patches.undo(env, name, pact, work)
-            print(_("{name} is without patches again.", name=title))
+                  _("ARMistizio does not know where {name} keeps saves and documents: those made after the copy may be lost. Copy them first from {folder}",
+                    name=title, folder=programs.base_of(env, name)))
+            confirm(_("Go back to the copy of {name}?", name=title), args.yes)
+            copies.undo(env, name, pact, work)
+            print(_("{name} is as it was in the copy.", name=title))
             return 0
         path = os.path.abspath(args.file)
+        file = os.path.basename(path)
         if imports.inspect(path) != "windows":
-            raise Error(_("{file} is not a Windows program", file=os.path.basename(path)))
-        need_space(env, tree_size(programs.base_of(env, name)) * 2)
-        print(_("{file} is about to change {name}. It is a program of others: it runs with your permissions, without isolation.",
-                file=os.path.basename(path), name=title))
-        print(_("The game is copied first: the patch can be undone."))
-        confirm(_("Apply the patch to {name}?", name=title), args.yes)
-        changed = patches.apply(env, name, path, pact, work)
-        print(_("Patch applied to {name}: {count} files changed.", name=title, count=changed))
-    return 0
+            raise Error(_("{file} is not a Windows program", file=file))
+        origin, tools = origin_of(path), program.get("tools", [])
+        copy = settings.copy_first() and not program.get("patches")
+        if copy:
+            size = tree_size(programs.base_of(env, name))
+            need_space(env, size + (256 << 20))
+        if copy or origin not in tools:
+            print(_("{file} will run in the environment of {name}, and can change it. It is a program of others: it runs with your permissions, without isolation.",
+                    file=file, name=title))
+            print(_("{name} is copied first ({size}): you can go back.", name=title, size=human(size)) if copy else
+                  _("There is already a copy of {name}: you can go back to it.", name=title) if program.get("patches") else
+                  _("No copy is made: what it changes cannot be undone. Copies can be turned on in the Settings."))
+            confirm(_("Open {file}?", file=file), args.yes)
+        if copy:
+            print(_("Copying {name} ...", name=title), flush=True)
+            copies.make(env, name, work)
+        if copy or program.get("patches"):
+            program["patches"] = [*(p for p in program.get("patches", []) if p != file), file]
+        program["tools"] = [origin, *(t for t in tools if t[0] != origin[0])][:TOOLS]
+        env.save()
+    return 0 if args.prepare else programs.run_inside(env, app_dir, name, path)
 
 
 def runner_install(env, yes):
@@ -475,10 +498,12 @@ def main(app_dir, argv=None):
     sub.add_argument("file", metavar="FILE")
     sub.add_argument("--name", help=_("name to give to the program"))
     sub.add_argument("--executable", metavar="PATH", help=_("the file to start, when it is not found alone"))
-    sub = command("patch", _("apply a patch, such as a translation, to a Windows game, or undo it"), yes=True)
+    sub = command("inside", _("open a Windows program (patch, editor, tool) in the environment of an installed one"), yes=True)
     sub.add_argument("name")
     sub.add_argument("file", nargs="?", metavar="FILE")
-    sub.add_argument("--undo", action="store_true", help=_("go back to the game without patches"))
+    sub.add_argument("--undo", action="store_true", help=_("go back to the copy made before"))
+    sub.add_argument("--drop", action="store_true", help=_("delete that copy"))
+    sub.add_argument("--prepare", action="store_true", help=argparse.SUPPRESS)  # for the window, which then calls again
     sub = command("run", _("start an installed program"))
     sub.add_argument("name")
     sub.add_argument("args", nargs=argparse.REMAINDER, help=_("files or options for the program"))
@@ -522,7 +547,7 @@ def main(app_dir, argv=None):
             return search(env, args)
         if args.command == "list":
             return show(env, args)
-        return {"install": install, "import": import_, "open": open_, "update": update, "remove": remove, "patch": patch, "pact": pact, "runner": runner, "stop": stop}[args.command](env, app_dir, args)
+        return {"install": install, "import": import_, "open": open_, "update": update, "remove": remove, "inside": inside, "pact": pact, "runner": runner, "stop": stop}[args.command](env, app_dir, args)
     except Error as e:
         print(f"armistizio: {e}", file=sys.stderr)
         return 1

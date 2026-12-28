@@ -17,7 +17,7 @@ import signal
 import subprocess
 import time
 
-from . import pe, runners
+from . import pe, runners, settings
 from .doctor import advice
 from .environment import Error
 from .i18n import _
@@ -102,6 +102,31 @@ def settle(chosen, compat, seconds):
     return True
 
 
+def set_dpi(chosen, compat, dpi):
+    """Write the scale of the desktop in the registry, with Windows stopped: it would write its own over it."""
+    path = os.path.join(compat, "pfx/user.reg")
+    try:
+        with open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
+            text = f.read()
+    except OSError:
+        return
+    value = f'"LogPixels"=dword:{dpi:08x}\n'
+    section = re.search(r"^\[Control Panel\\\\Desktop\][^\n]*\n(?:#[^\n]*\n)*", text, re.M)
+    if not section:
+        changed = text.rstrip("\n") + "\n\n[Control Panel\\\\Desktop]\n" + value
+    else:
+        end_ = text.find("\n[", section.end())
+        body = text[section.end():] if end_ < 0 else text[section.end():end_]
+        changed = (text[:section.end()] + value + re.sub(r'^"LogPixels"=[^\n]*(\n|$)', "", body, flags=re.M)
+                   + ("" if end_ < 0 else text[end_:]))
+    if changed == text:
+        return
+    settle(chosen, compat, 10)
+    with open(path + ".new", "w", encoding="utf-8", errors="surrogateescape", newline="") as f:
+        f.write(changed)
+    os.replace(path + ".new", path)
+
+
 def size_of(folder):
     total = 0
     for base, _folders, names in os.walk(folder):
@@ -147,6 +172,11 @@ def install_program(path, chosen, compat, pact, found, wanted, yes):
     proton, variables = environment(chosen, compat, pact["env"])
     disk, name = os.path.join(compat, "pfx/drive_c"), os.path.basename(path)
     with open(os.path.join(compat, "install.log"), "wb") as output:
+        dpi = settings.windows_dpi()
+        if dpi != 96:  # the environment has to exist before: this makes it
+            subprocess.run([os.path.join(proton, "proton"), "waitforexitandrun", "cmd.exe", "/c", "exit"], env=variables,
+                           stdin=subprocess.DEVNULL, stdout=output, stderr=output, check=False)
+            set_dpi(chosen, compat, dpi)
         process = subprocess.Popen([os.path.join(proton, "proton"), "waitforexitandrun", path], env=variables,
                                    stdin=subprocess.DEVNULL, stdout=output, stderr=output)
         try:

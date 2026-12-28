@@ -24,7 +24,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(REPO, "src"))
 
-from armistizio import cli, doctor, elf, i18n, imports, pacts, programs, runners, screen, windows  # noqa: E402
+from armistizio import cli, doctor, elf, i18n, imports, pacts, programs, runners, screen, settings, windows  # noqa: E402
 from armistizio.environment import Environment, Error  # noqa: E402
 
 CLANG = ["clang", "--target=x86_64-linux-gnu", "-O1", "-ffreestanding", "-fno-stack-protector",
@@ -665,7 +665,7 @@ fi
         self.assertEqual(list(self.env().programs), ["old-game-2"])
         said = self.load(self.installer("app-link.exe", company="Someone"), name="app")
         self.assertIn("A Windows program is about", said)
-        self.assertIn("Apply a patch", said)  # a game is installed
+        self.assertIn("Open a program in this environment", said)  # a game is installed
         env = self.env()
         self.assertEqual((env.programs["app"]["executable"], programs.is_game(env, "app")), ("Program Files/An App/app.exe", False))
         self.load(self.installer("app-two.exe", company="Someone"), name="two", executable="SECOND.exe")
@@ -677,51 +677,101 @@ fi
         with open(os.path.join(programs.folder(env, "app"), "log.txt"), encoding="utf-8") as f:
             self.assertIn("drive_c/Program Files/An App|waitforexitandrun C:\\Program Files\\An App\\app.exe Z:"
                           + self.dir.replace("/", "\\") + "\\app-two.exe -x|", f.read())
-        with self.assertRaisesRegex(Error, "not a Windows game"):
-            self.do("patch", name="app", file=self.dir + "/app-two.exe", undo=False)
+        # Also for programs that are not games: their whole disk C: is copied.
+        settings.write("copy_first", True)
+        disk = programs.base_of(env, "app")
+        for options in ({"file": self.dir + "/app-none.exe"}, {"file": None, "undo": True}):
+            with contextlib.redirect_stdout(io.StringIO()):
+                cli.inside(self.env(), self.app, types.SimpleNamespace(**{"name": "app", "undo": False, "drop": False, "prepare": False, "yes": True, **options}))
+            self.assertTrue(os.path.isfile(os.path.join(disk, "Program Files/An App/app.exe")))
+        settings.write("copy_first", False)
         for name in ("app", "two", "alone"):
             cli.remove(self.env(), self.app, types.SimpleNamespace(name=name, yes=True, keep_data=False))
 
+    def test_scale(self):
+        with mock.patch.object(screen, "dpi", lambda: 192), mock.patch.object(runners, "folder", lambda: self.dir + "/new/runners"):
+            self.assertEqual(settings.windows_dpi(), 192)
+            settings.write("windows_scale", 150)
+            self.assertEqual(settings.windows_dpi(), 144)
+            for wrong in ('{"windows_scale": 7}', "[]", "{"):
+                with open(settings.path(), "w", encoding="utf-8") as f:
+                    f.write(wrong)
+                self.assertEqual(settings.windows_dpi(), 192)
+
+    def test_dpi(self):
+        os.mkdir(self.dir + "/pfx")
+        registry = self.dir + "/pfx/user.reg"
+        head, after = '[Control Panel\\\\Desktop] 17\n#time=1\n', '\n[Fonts] 17\n"LogPixels"=dword:00000060\n'
+        for before, wanted in ((head + '"A"="0"\n"LogPixels"=dword:00000060\n"Z"="1"\n' + after, head + '"LogPixels"=dword:000000c0\n"A"="0"\n"Z"="1"\n' + after),
+                               (head + '"A"="0"\n' + after, head + '"LogPixels"=dword:000000c0\n"A"="0"\n' + after),
+                               (after, after + '\n[Control Panel\\\\Desktop]\n"LogPixels"=dword:000000c0\n')):
+            with open(registry, "w", encoding="utf-8") as f:
+                f.write(before)
+            for _time in range(2):  # the second time nothing changes
+                with mock.patch.object(windows, "settle"):
+                    windows.set_dpi("x", self.dir, 192)
+                with open(registry, encoding="utf-8") as f:
+                    self.assertEqual(f.read(), wanted)
+
     def patch_game(self):
-        """Patches on the game just installed: applied, failed, undone."""
+        """Other programs in the environment of the game: with and without a copy."""
         name, inside = "old-game-2", os.path.join(programs.base_of(self.env(), "old-game-2"), "")
-        pact = os.path.join(self.app, "pacts/programs/old-game-2.toml")
-        registry = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(inside))), "system.reg")
+        own = programs.folder(self.env(), name)
+        pact, registry = os.path.join(self.app, "pacts/programs/old-game-2.toml"), own + "/proton/pfx/system.reg"
 
         def content(path):
             with open(path, encoding="utf-8") as f:
                 return f.read()
 
-        def patch(file):
-            return self.do("patch", name=name, file=file, undo=False)
+        def call(file=None, yes=True, **options):
+            args = types.SimpleNamespace(**{"name": name, "file": file, "undo": False, "drop": False, "prepare": False, "yes": yes, **options})
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                cli.inside(self.env(), self.app, args)
+            return said.getvalue()
 
-        def undo():
-            return cli.patch(self.env(), self.app, types.SimpleNamespace(name=name, file=None, undo=True, yes=True))
+        def exe(file):
+            return self.installer(file, company="Someone", inno=False)
 
-        for file, text in (("patch-none.exe", "changed nothing"), ("patch-bad.exe", "removed the program")):
-            with self.assertRaisesRegex(Error, text):
-                patch(self.installer(file, company="Someone", inno=False))
-            self.assertTrue(os.path.isfile(inside + "Bin/GAME.EXE"))
-            self.assertNotIn("patches", self.env().programs[name])
-            self.assertFalse(os.path.exists(os.path.join(programs.folder(self.env(), name), "unpatched")))
-        with self.assertRaisesRegex(Error, "no patches"):
-            undo()
-        self.assertIn("files changed", patch(self.installer("patch1.exe", company="Someone", inno=False)))
-        patch(self.installer("patch2.exe", company="Someone", inno=False))
-        with self.assertRaisesRegex(Error, "removed the program"):  # back to the two before it
-            patch(os.path.join(self.dir, "patch-bad.exe"))
-        self.assertEqual(self.env().programs[name]["patches"], ["patch1.exe", "patch2.exe"])
+        editor = exe("patch1.exe")
+        with self.assertRaisesRegex(Error, "no terminal"), mock.patch.object(sys, "stdin", io.StringIO()):
+            call(editor, yes=False)
+        self.assertNotIn("tools", self.env().programs[name])
+        self.assertIn("No copy is made", call(editor, prepare=True))
+        self.assertFalse(os.path.exists(inside + "italian"))
+        self.assertEqual(call(editor, yes=False), "")  # known: no more questions
+        self.assertEqual(content(inside + "italian"), editor + "\n")
+        self.assertFalse(os.path.exists(own + "/unpatched"))
+        with self.assertRaisesRegex(Error, "no copy"):
+            call(undo=True)
+        os.remove(inside + "italian")
+        with open(registry, "w", encoding="utf-8") as f:
+            f.write("first\n")
+
+        settings.write("copy_first", True)
+        self.assertIn("copied first", call(editor))
+        self.assertIn("already a copy", call(exe("patch2.exe")))
+        with self.assertRaisesRegex(Error, "removed the program"):
+            call(exe("patch-bad.exe"))
+        program = self.env().programs[name]
+        self.assertEqual(program["patches"], ["patch1.exe", "patch2.exe", "patch-bad.exe"])
+        self.assertEqual([os.path.basename(t[0]) for t in program["tools"]], ["patch-bad.exe", "patch2.exe", "patch1.exe"])
         self.assertEqual((len(content(inside + "italian").splitlines()), content(registry)), (2, "patched\n"))
         with open(inside + "Saves/new", "w", encoding="utf-8") as f:
             f.write("progress")
         with open(pact, "w", encoding="utf-8") as f:
             f.write('saves = ["saves"]\n')
-        undo()
+        call(undo=True)
         os.remove(pact)
         self.assertFalse(os.path.exists(inside + "italian"))
+        self.assertTrue(os.path.isfile(inside + "Bin/GAME.EXE"))
         self.assertEqual((content(registry), content(inside + "Saves/new")), ("first\n", "progress"))
         self.assertNotIn("patches", self.env().programs[name])
-        self.assertFalse(os.path.exists(os.path.join(programs.folder(self.env(), name), "unpatched")))
+        self.assertFalse(os.path.exists(own + "/unpatched"))
+        call(editor)
+        self.assertIn("Copy deleted", call(drop=True))
+        self.assertFalse(os.path.exists(own + "/unpatched"))
+        self.assertTrue(os.path.exists(inside + "italian"))
+        settings.write("copy_first", False)
 
     def test_screen(self):
         for shape, size in (((2400, 1920), (640, 512)), ((1920, 1080), (853, 480)), ((1600, 1200), (640, 480)), (None, (640, 480))):

@@ -20,7 +20,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication
 
-from . import doctor, pacts, programs, runners
+from . import doctor, pacts, programs, runners, screen, settings
 from .environment import Environment, Error
 from .i18n import _
 from .ui import MARK
@@ -36,6 +36,8 @@ class Backend(QObject):
     resultsChanged = Signal()
     runnersChanged = Signal()
     pactsChanged = Signal()
+    scaleChanged = Signal()
+    copyFirstChanged = Signal()
     confirmRequested = Signal(str, str)         # question, details
     choiceRequested = Signal(str, list)         # question, options
     finished = Signal(bool, str)                # success, text
@@ -50,7 +52,7 @@ class Backend(QObject):
         self._work = self._status = self._output = self._buffer = ""
         self._progress = -1.0
         self._kind = ""
-        self.process = None
+        self.process = self.tool = None
         self.started = {}   # program: (process, its messages, start time)
         self.stopping = {}  # program: when to offer to end it
         self.running = {}
@@ -91,6 +93,27 @@ class Backend(QObject):
                            for pact in pacts.catalogue(self.env, self.app_dir)]
         return self._pacts
 
+    def read_scales(self):
+        """The sizes for Windows programs, as the Settings page shows them."""
+        automatic = _("Automatic ({scale}%)", scale=round(screen.dpi() * 100 / 96))
+        return [f"{scale}%" if scale else automatic for scale in settings.SCALES]
+
+    @Slot(int)
+    def setScale(self, index):
+        try:
+            settings.write("windows_scale", settings.SCALES[index])
+        except OSError as e:
+            self.message.emit(_("Something went wrong"), str(e))
+        self.scaleChanged.emit()
+
+    @Slot(bool)
+    def setCopyFirst(self, on):
+        try:
+            settings.write("copy_first", on)
+        except OSError as e:
+            self.message.emit(_("Something went wrong"), str(e))
+        self.copyFirstChanged.emit()
+
     def pact_text(self, pact):
         """What is said above the file of a pact."""
         lines = [pact["about"], ""]
@@ -105,6 +128,9 @@ class Backend(QObject):
             lines.append(_("Used by: {games}", games=", ".join(pact["used"])) if pact["used"] else _("No installed program uses it."))
         return "\n".join(lines).strip()
 
+    scales = Property(list, read_scales, constant=True)  # a new list would lose the choice shown
+    scale = Property(int, lambda self: settings.SCALES.index(settings.windows_scale()), notify=scaleChanged)
+    copyFirst = Property(bool, lambda self: settings.copy_first(), notify=copyFirstChanged)
     pacts = Property(list, read_pacts, notify=pactsChanged)
     runners = Property(list, read_runners, notify=runnersChanged)
     programs = Property(list, lambda self: self._programs, notify=changed)
@@ -159,7 +185,8 @@ class Backend(QObject):
                 "version": programs.version_of(self.env, name),
                 "icon": QUrl.fromLocalFile(icon).toString() if icon.startswith("/") else icon,
                 "imported": bool(program.get("imported")),
-                "game": programs.is_game(self.env, name), "patched": bool(program.get("patches")),
+                "windows": programs.is_windows(self.env, name), "copied": bool(program.get("patches")),
+                "tools": [{"title": os.path.basename(t[0]), "path": t[0]} for t in program.get("tools", []) if os.path.isfile(t[0])],
                 "tested": tested["result"] if tested else ""}
         self.running = None
         self.poll()
@@ -240,9 +267,12 @@ class Backend(QObject):
 
     @Slot(str)
     def start(self, name):
+        self.launch(name, "run", name)
+
+    def launch(self, name, *arguments):
         output = tempfile.TemporaryFile()
         # On its own: the program stays open when this window is closed.
-        process = subprocess.Popen([sys.executable, self.command, "run", name], stdin=subprocess.DEVNULL,
+        process = subprocess.Popen([sys.executable, self.command, *arguments], stdin=subprocess.DEVNULL,
                                    stdout=output, stderr=output, start_new_session=True,
                                    env={**os.environ, "ARMISTIZIO_FRONTEND": "1"})
         self.started[name] = (process, output, time.monotonic())
@@ -301,12 +331,23 @@ class Backend(QObject):
         self.execute(_("Remove") + " " + name, "remove", name)
 
     @Slot(str, QUrl)
-    def applyPatch(self, name, url):
-        self.execute(_("Patch") + " " + os.path.basename(url.toLocalFile()), "patch", "--", name, url.toLocalFile())
+    def openFileInside(self, name, url):
+        self.openInside(name, url.toLocalFile())
+
+    @Slot(str, str)
+    def openInside(self, name, path):
+        """Questions and copy first, as an operation; then it runs on its own, as any program (see end)."""
+        if not self.process:
+            self.tool = name, path
+        self.execute(_("Open {file}", file=os.path.basename(path)), "inside", "--prepare", "--", name, path)
 
     @Slot(str)
-    def undoPatches(self, name):
-        self.execute(_("Undo patches") + " " + name, "patch", "--undo", name)
+    def undoCopy(self, name):
+        self.execute(_("Go back to the copy") + " " + name, "inside", "--undo", name)
+
+    @Slot(str)
+    def dropCopy(self, name):
+        self.execute(_("Delete the copy") + " " + name, "inside", "--drop", name)
 
     @Slot(str)
     def installRunner(self, title):
@@ -390,7 +431,10 @@ class Backend(QObject):
         self.reload()
         if code == 0 and kind in ("import", "install"):
             self.installed.emit()
-        if not declined:
+        tool, self.tool = self.tool, None
+        if tool and code == 0:
+            self.launch(tool[0], "inside", "--yes", "--", *tool)
+        elif not declined:
             self.finished.emit(code == 0, output)
 
     def show_results(self, output):

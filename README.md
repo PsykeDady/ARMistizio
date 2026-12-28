@@ -43,13 +43,15 @@ dalle Impostazioni (651 MB da scaricare); senza, si usa il Proton ARM64 di Steam
 se c'è. I
 salvataggi stanno nella cartella del gioco e si perdono rimuovendolo.
 
-**Patch e traduzioni.** Nel menu del gioco installato scegli «Applica una patch» e
-indica l'`.exe`: ARMistizio copia prima il gioco, poi apre la patch. «Annulla
-patch» torna alla versione di prima.
+**Patch, traduzioni, editor.** Nel menu di un gioco o programma Windows scegli
+«Apri un programma in questo ambiente» e indica l'`.exe`; gli ultimi quattro
+restano nel menu. Le modifiche non si annullano, a meno di attivare prima la copia
+nelle Impostazioni: occupa quanto il gioco, e «Torna alla copia» lo ripristina.
 
 **Altri programmi Windows (sperimentale).** Trascina nella finestra l'installer
 `.exe` (x86, 32 o 64 bit) e segui le sue pagine; se alla fine si apre il programma,
-chiudilo per completare. Ognuno ha un ambiente Windows suo, circa 400 MB. Molti
+chiudilo per completare. Ognuno ha un ambiente Windows suo, circa 400 MB. La
+grandezza di testi e finestre si sceglie nelle Impostazioni. Molti
 programmi potrebbero non funzionare.
 
 I pacchetti sono scaricati dai server di Arch Linux e la firma è sempre

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""A small X display of its own for an old full-screen game.
+"""Size of what Windows programs show: the scale of the desktop, and a small X
+display of its own for an old full-screen game.
 
 The desktop enlarges it to the whole screen with the GPU. Proton can enlarge a
 game too, but where Xwayland works without GPU (Android) every enlarged picture
@@ -33,6 +34,7 @@ def x11():
     lib.XQueryTree.argtypes = [pointer, window, pointer, pointer, pointer, pointer]
     lib.XMoveWindow.argtypes = [pointer, window, ctypes.c_int, ctypes.c_int]
     lib.XSync.argtypes, lib.XCloseDisplay.argtypes, lib.XFree.argtypes = [pointer, ctypes.c_int], [pointer], [pointer]
+    lib.XResourceManagerString.restype, lib.XResourceManagerString.argtypes = ctypes.c_char_p, [pointer]
     lib.XSetErrorHandler(ignore)
     return lib
 
@@ -49,6 +51,20 @@ def size_of_screen():
             if found.width > 0 and found.height > 0:
                 return found.width, found.height
     return None
+
+
+def dpi():
+    """Dots per inch the desktop asks X11 programs to draw for (96: scale 1). Wine does not read it."""
+    with contextlib.suppress(OSError):
+        lib = x11()
+        display = lib.XOpenDisplay(None)
+        if display:
+            text = (lib.XResourceManagerString(display) or b"").decode(errors="replace")
+            lib.XCloseDisplay(display)
+            found = re.search(r"^Xft\.dpi:\s*(\d+)", text, re.M)
+            if found:
+                return min(480, max(96, int(found[1])))
+    return 96
 
 
 def around(width, height, screen):

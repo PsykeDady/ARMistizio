@@ -16,7 +16,7 @@ import time
 import tomllib
 from datetime import datetime
 
-from . import elf, runners, screen, windows
+from . import elf, runners, screen, settings, windows
 from .doctor import advice
 from .environment import NATIVE, Error
 from .i18n import _
@@ -443,6 +443,9 @@ def run(env, app_dir, name, args):
     if is_windows(env, name):
         if name in processes(env):  # Proton would wait for its end, in silence
             raise Error(_("{name} is already running", name=title_of(env, name)))
+        # Games choose their own size.
+        windows.set_dpi(env.programs[name].get("proton", "steam"), os.path.join(own, "proton"),
+                        96 if is_game(env, name) else settings.windows_dpi())
         with screen.dedicated(pact["fullscreen"]) as display:
             return start(env, name, *windows_command(env, name, pact, args, display))
     if not shutil.which(RUNNER):
@@ -456,6 +459,22 @@ def run(env, app_dir, name, args):
     for part in ("config", "data", "cache", "state"):
         os.makedirs(os.path.join(own, part), exist_ok=True)
     return start(env, name, [*command, *pact["args"], *args], environment_of(env, app_dir, name, pact))
+
+
+def run_inside(env, app_dir, name, path):
+    """Start another Windows program in the environment of an installed one, and wait for it."""
+    program, compat = env.programs[name], os.path.join(folder(env, name), "proton")
+    if name in processes(env):
+        raise Error(_("{name} is already running", name=title_of(env, name)))
+    proton, variables = windows.environment(program.get("proton", "steam"), compat,
+                                            {**pact_of(env, app_dir, name)["env"], "ARMISTIZIO_ROOT": env.root, "ARMISTIZIO_PROGRAM": name})
+    windows.set_dpi(program.get("proton", "steam"), compat, settings.windows_dpi())
+    # From the folder of the program: patches look for it there.
+    code = start(env, name, [os.path.join(proton, "proton"), "waitforexitandrun", path], variables,
+                 os.path.join(base_of(env, name), "" if is_game(env, name) else program["directory"]))
+    if not windows.inside(base_of(env, name), program["executable"]):
+        raise Error(_("{file} removed the program that starts {name}", file=os.path.basename(path), name=title_of(env, name)))
+    return code
 
 
 def windows_command(env, name, pact, args, display=None):

@@ -237,7 +237,7 @@ These rules remain active throughout the entire agent session.
 - **Tablet-only install (hard requirement):** everything must work from a fresh install on the tablet, without a PC, manual commands or AI. A fix applied by hand on the device is not a fix.
 - **Official sources only:** distribution repositories, or the authors' own sources/packages; pin versions and verify checksums or signatures. No third-party prebuilt archives.
 - **Never bundle third-party programs** (Vivaldi, Electron apps, ...) in this repository.
-- Imported programs are untrusted: never run their install scripts (only exceptions: Windows installers and patches for an installed game, after the user confirms, in the game's own Proton prefix; before a patch the game is copied, so that it can be undone), and guard archive extraction against path traversal and links that leave the target folder.
+- Imported programs are untrusted: never run their install scripts (only exceptions: Windows installers and patches for an installed game, after the user confirms, in the program's own Proton prefix; the copy that lets them be undone is optional and off, operator's decision of 28/12/2026: games can take tens of GB), and guard archive extraction against path traversal and links that leave the target folder.
 - Pacts are data, not arbitrary scripts. State in each one the program version and device it was tested on.
 - Never claim a program works unless it was started on the device: record what was tried and what was not.
 - Before removing a program's folder, show its content and size, and never delete outside it.

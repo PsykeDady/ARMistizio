@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import QtQml
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC2
@@ -182,11 +183,11 @@ Kirigami.ApplicationWindow {
         onAccepted: root.backend.importUrl(selectedFile)
     }
     FileDialog {
-        id: patchDialog
+        id: insideDialog
         property string program: ""
-        title: root.t("Choose the patch")
+        title: root.t("Choose the program to open")
         nameFilters: [root.t("Windows programs") + " (*.exe *.EXE)", root.t("All files") + " (*)"]
-        onAccepted: root.backend.applyPatch(program, selectedFile)
+        onAccepted: root.backend.openFileInside(program, selectedFile)
     }
     FolderDialog {
         id: folderDialog
@@ -373,20 +374,40 @@ Kirigami.ApplicationWindow {
                                     onTriggered: textDialog.show(item.modelData.title, root.backend.log(item.modelData.name), true)
                                 }
                                 QQC2.MenuItem {
-                                    text: root.t("Apply a patch")
-                                    icon.name: "run-build-install"
-                                    visible: item.modelData.game
+                                    text: root.t("Open a program in this environment")
+                                    icon.name: "document-open"
+                                    visible: item.modelData.windows
                                     height: visible ? implicitHeight : 0
                                     enabled: !item.active && !root.backend.busy
-                                    onTriggered: { patchDialog.program = item.modelData.name; patchDialog.open() }
+                                    onTriggered: { insideDialog.program = item.modelData.name; insideDialog.open() }
+                                }
+                                Instantiator {  // those opened before
+                                    model: item.modelData.tools
+                                    delegate: QQC2.MenuItem {
+                                        required property var modelData
+                                        text: root.t("Open {file}").replace("{file}", modelData.title)
+                                        icon.name: "system-run"
+                                        enabled: !item.active && !root.backend.busy
+                                        onTriggered: root.backend.openInside(item.modelData.name, modelData.path)
+                                    }
+                                    onObjectAdded: (index, object) => menu.insertItem(3 + index, object)
+                                    onObjectRemoved: (index, object) => menu.removeItem(object)
                                 }
                                 QQC2.MenuItem {
-                                    text: root.t("Undo patches")
+                                    text: root.t("Go back to the copy")
                                     icon.name: "edit-undo"
-                                    visible: item.modelData.patched
+                                    visible: item.modelData.copied
                                     height: visible ? implicitHeight : 0
                                     enabled: !item.active && !root.backend.busy
-                                    onTriggered: root.backend.undoPatches(item.modelData.name)
+                                    onTriggered: root.backend.undoCopy(item.modelData.name)
+                                }
+                                QQC2.MenuItem {
+                                    text: root.t("Delete the copy")
+                                    icon.name: "edit-clear-all"
+                                    visible: item.modelData.copied
+                                    height: visible ? implicitHeight : 0
+                                    enabled: !item.active && !root.backend.busy
+                                    onTriggered: root.backend.dropCopy(item.modelData.name)
                                 }
                                 QQC2.MenuItem {
                                     text: root.t("Remove")
@@ -650,6 +671,70 @@ Kirigami.ApplicationWindow {
                     level: 3
                     padding: Kirigami.Units.largeSpacing
                     text: root.t("What runs the programs (runners)")
+                }
+                footer: ColumnLayout {
+                    width: ListView.view.width
+                    spacing: 0
+                    Kirigami.Heading {
+                        level: 3
+                        padding: Kirigami.Units.largeSpacing
+                        text: root.t("Windows programs")
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.margins: Kirigami.Units.largeSpacing
+                        spacing: Kirigami.Units.largeSpacing
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+                            Kirigami.Heading {
+                                Layout.fillWidth: true
+                                level: 4
+                                text: root.t("Size of texts and windows")
+                                elide: Text.ElideRight
+                            }
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                text: root.t("Used from the next start of each program. Games choose their own size.")
+                                wrapMode: Text.Wrap
+                                color: Kirigami.Theme.disabledTextColor
+                            }
+                        }
+                        QQC2.ComboBox {
+                            objectName: "scale"
+                            Accessible.name: root.t("Size of texts and windows")
+                            model: root.backend.scales
+                            Component.onCompleted: currentIndex = root.backend.scale
+                            onActivated: index => root.backend.setScale(index)
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.margins: Kirigami.Units.largeSpacing
+                        spacing: Kirigami.Units.largeSpacing
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+                            Kirigami.Heading {
+                                Layout.fillWidth: true
+                                level: 4
+                                text: root.t("Copy before opening a program in an environment")
+                                elide: Text.ElideRight
+                            }
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                text: root.t("Lets you undo what patches and editors change, but takes as much space as the game.")
+                                wrapMode: Text.Wrap
+                                color: Kirigami.Theme.disabledTextColor
+                            }
+                        }
+                        QQC2.Switch {
+                            objectName: "copyFirst"
+                            Accessible.name: root.t("Copy before opening a program in an environment")
+                            checked: root.backend.copyFirst
+                            onToggled: root.backend.setCopyFirst(checked)
+                        }
+                    }
                 }
                 delegate: QQC2.ItemDelegate {
                     id: runner

@@ -41,6 +41,13 @@ word, *rest = sys.argv[1:]
 try:
     if word == "search":
         print("abc 1.0\\n    Un editor\\neditor 2.0\\n    L'editor perfetto è questo")
+    if word == "inside":
+        prepare = "--prepare" in sys.argv
+        if prepare:
+            confirm("Aprire editor.exe?")
+        with open({top!r} + "/inside", "a") as f:
+            f.write("prepared " if prepare else "opened ")
+        sys.exit(0)
     if word == "import":
         if "tools" in rest[-1]:
             from armistizio.doctor import advice
@@ -289,7 +296,30 @@ def main():
 
     click("Impostazioni")
     wait(lambda: shown("GE-Proton11-20") and shown("box64"), "runners")
+    wait(lambda: shown("Grandezza di testi e finestre"), "scale")
     picture("9-settings")
+    box = next(i for i in items() if i.objectName() == "scale")
+    assert box.property("currentIndex") == 0 and "Automatica" in box.property("currentText")
+    point = box.mapToScene(QPointF(box.width() / 2, box.height() / 2))
+    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, QPoint(int(point.x()), int(point.y())))
+    QTest.qWait(500)
+    picture("15-scale")
+    choice = next(i for i in shown("125%") if i.property("text") == "125%")
+    point = choice.mapToScene(QPointF(choice.width() / 2, choice.height() / 2))
+    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, QPoint(int(point.x()), int(point.y())))
+    wait(lambda: backend.scale == 2 and box.property("currentText") == "125%", "scale chosen")
+    backend.reload()
+    click("Patti")
+    wait(lambda: shown("Cerca nei patti"), "another page")
+    click("Impostazioni")
+    wait(lambda: next((i for i in items() if i.objectName() == "scale"), None) is not None, "Settings again")
+    box = next(i for i in items() if i.objectName() == "scale")
+    wait(lambda: box.property("currentText") == "125%", "scale kept")
+    switch = next(i for i in items() if i.objectName() == "copyFirst")
+    assert not switch.property("checked") and not backend.copyFirst
+    point = switch.mapToScene(QPointF(switch.width() / 2, switch.height() / 2))
+    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, QPoint(int(point.x()), int(point.y())))
+    wait(lambda: backend.copyFirst and switch.property("checked"), "copies turned on")
     install = next(i for i in shown("Installa") if i.property("text") == "Installa")  # not the tab
     point = install.mapToScene(QPointF(install.width() / 2, install.height() / 2))
     QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, QPoint(int(point.x()), int(point.y())))
@@ -307,20 +337,35 @@ def main():
     outside.programs["gioco"] = {"imported": True, "runner": "proton", "proton": "GE-Proton11-20-aarch64", "title": "Gioco", "version": "1", "executable": "a"}
     outside.save()
     wait(lambda: shown("Usato da: Gioco"), "runner in use")
-    assert not next(p for p in backend.programs if p["name"] == "gioco")["patched"]
+    assert not next(p for p in backend.programs if p["name"] == "gioco")["copied"]
     outside.programs["gioco"]["patches"] = ["ita.exe"]
+    outside.programs["gioco"]["tools"] = [[os.path.abspath(__file__), 1, 1], ["/absent/x.exe", 1, 1]]
     outside.save()
-    wait(lambda: next(p for p in backend.programs if p["name"] == "gioco")["patched"], "patched game")
+    wait(lambda: next(p for p in backend.programs if p["name"] == "gioco")["copied"], "copied game")
     click("Installati")
     wait(lambda: shown("Gioco"), "game in the list")
     button = next(i for i in items() if i.objectName() == "menu-gioco")
     point = button.mapToScene(QPointF(button.width() / 2, button.height() / 2))
     QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, QPoint(int(point.x()), int(point.y())))
-    wait(lambda: shown("Annulla patch") and shown("Applica una patch"), "patches in the menu")
+    wait(lambda: shown("Torna alla copia") and shown("Elimina la copia") and shown("Apri un programma in questo ambiente"), "copy in the menu")
+    assert shown("Apri test_gui.py") and not shown("x.exe")
     QTest.qWait(300)
     picture("14-undo")
     QTest.keyClick(window, Qt.Key_Escape)
-    wait(lambda: not shown("Annulla patch"), "menu closed")
+    wait(lambda: not shown("Torna alla copia"), "menu closed")
+    for answer, result in (("Annulla", None), ("Sì", "prepared opened ")):
+        backend.openInside("gioco", "/x/editor.exe")
+        wait(lambda: shown("Aprire editor.exe?"), "question before opening")
+        QTest.qWait(300)
+        click(answer)
+        wait(lambda: not backend.busy, "answered")
+        path = os.path.join(top, "inside")
+        if result:
+            wait(lambda: os.path.exists(path) and open(path).read() == result, "opened after the question")
+        else:
+            assert not os.path.exists(path) and not backend.started
+        wait(lambda: not shown("Aprire editor.exe?") and not backend.started, "nothing left")
+        QTest.qWait(300)
     click("Impostazioni")
     wait(lambda: shown("Usato da: Gioco"), "back to the runners")
     del outside.programs["gioco"]
