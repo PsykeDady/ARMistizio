@@ -2,7 +2,9 @@
 """Installed programs: recipe, menu entry, start and removal."""
 
 import configparser
+import contextlib
 import fnmatch
+import json
 import mmap
 import os
 import re
@@ -302,6 +304,19 @@ def write_menu(env, name, command):
         f.write("\n".join(lines) + "\n")
 
 
+def restore_session():
+    """Started by an x86 program: go back to the environment of the desktop."""
+    try:
+        saved = json.loads(os.environ.pop("ARMISTIZIO_SESSION", "{}"))
+    except ValueError:
+        return
+    for key, value in saved.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+
+
 def environment_of(env, app_dir, name, recipe):
     """Environment variables of a program. HOME stays the user's: settings and
     caches go to the program's folder, documents are where they always are."""
@@ -314,6 +329,7 @@ def environment_of(env, app_dir, name, recipe):
         "PATH": fixes + ":" + os.environ.get("PATH", "/usr/bin"),
         "ARMISTIZIO_ROOT": env.root,
         "ARMISTIZIO_PROGRAM": name,
+        "ARMISTIZIO_COMMAND": os.path.realpath(sys.argv[0]),
         "BOX64_NOBANNER": "1",
         "XDG_CONFIG_HOME": own + "/config",
         "XDG_DATA_HOME": own + "/data",
@@ -335,6 +351,8 @@ def environment_of(env, app_dir, name, recipe):
         variables["ARMISTIZIO_FILES"] = variables["APPDIR"] = base
         folders = [os.path.join(base, f) for f in env.programs[name]["folders"]]
         variables["BOX64_LD_LIBRARY_PATH"] = ":".join(filter(None, [*folders, variables.get("BOX64_LD_LIBRARY_PATH")]))
+    changed = {k for k in {*variables, *os.environ} if variables.get(k) != os.environ.get(k)}
+    variables["ARMISTIZIO_SESSION"] = json.dumps({k: os.environ.get(k) for k in sorted(changed)})
     return variables
 
 
@@ -380,11 +398,12 @@ def stop(env, name, force=False, wait=10):
 
 
 def tell(text):
-    """Report the end of a program: started from the menu, nobody sees stderr."""
+    """Say something about a program: started from the menu, nobody sees stderr."""
     print(text, file=sys.stderr)
     if not sys.stderr.isatty() and os.environ.get("ARMISTIZIO_FRONTEND") != "1" and shutil.which("notify-send"):
-        subprocess.run(["notify-send", "-a", "ARMistizio", "-i", "armistizio", "ARMistizio", text],
-                       check=False, capture_output=True, timeout=10)
+        with contextlib.suppress(subprocess.TimeoutExpired):  # nobody shows notifications
+            subprocess.run(["notify-send", "-a", "ARMistizio", "-i", "armistizio", "ARMistizio", text],
+                           check=False, capture_output=True, timeout=10)
 
 
 def run(env, app_dir, name, args):

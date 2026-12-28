@@ -1,0 +1,5 @@
+# The winit tag is enough.
+[tested]
+version = "0.22.0"
+device = "HONOR ROD2-W09, Arch Linux ARM under PRoot, box64 0.4.4"
+result = "the window opens in seconds (X11); writing, saving and long use not tried"

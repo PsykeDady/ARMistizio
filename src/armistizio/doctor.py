@@ -15,7 +15,8 @@ from .i18n import _
 
 KEYRING = "/usr/share/pacman/keyrings/archlinux.gpg"
 KIRIGAMI = "/usr/lib/qt6/qml/org/kde/kirigami/qmldir"
-FIXES = ("libbox64fix.so", "libredirect.so", "libgtk3fix.so", "libchromiumfix.so", "libx11fix.so", "bwrap")
+FIXES = ("libbox64fix.so", "libredirect.so", "libgtk3fix.so", "libchromiumfix.so", "libx11fix.so",
+         "libexecfix.so", "bwrap", "zenity")
 # name: (what it is for, Arch package or None when not in the repositories,
 # whether nothing works without it)
 NEEDS = {
@@ -27,6 +28,7 @@ NEEDS = {
     "bsdtar": ("extract packages and archives", "libarchive", True),
     KEYRING: ("verify package signatures", "archlinux-keyring", True),
     "unsquashfs": ("import AppImage files", "squashfs-tools", False),
+    "kdialog": ("choose files and folders in some programs", "kdialog", False),
     "PySide6": ("show the window of ARMistizio", "pyside6", False),
     KIRIGAMI: ("show the window of ARMistizio", "kirigami", False),
 }

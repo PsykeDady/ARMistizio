@@ -213,6 +213,13 @@ Kirigami.ApplicationWindow {
             title: root.t("Installed programs")
             actions: [
                 Kirigami.Action {
+                    text: root.t("Reload list")
+                    icon.name: "view-refresh"
+                    shortcut: "F5"
+                    enabled: !root.backend.busy
+                    onTriggered: root.backend.reload()
+                },
+                Kirigami.Action {
                     text: root.t("Update all")
                     icon.name: "update-none"
                     enabled: !root.backend.busy && root.backend.programs.length > 0

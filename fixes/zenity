@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""zenity made with KDialog: file dialogs and messages.
+
+Programs written in Rust (rfd) use zenity when the desktop portal refuses
+them, as it does here: it cannot read /proc/PID/root."""
+
+import json
+import os
+import shutil
+import sys
+
+FLAGS = {"file-selection", "directory", "multiple", "save", "confirm-overwrite", "question", "info", "warning", "error",
+         "no-markup", "no-wrap", "modal", "switch", "ellipsize", "default-cancel"}
+VALUES = {"title", "text", "filename", "separator", "file-filter", "ok-label", "cancel-label", "extra-button",
+          "width", "height", "icon", "icon-name", "window-icon", "attach", "timeout"}
+
+
+def main():
+    # Undo what was set for the x86 program: this one is of the desktop.
+    for key, value in json.loads(os.environ.pop("ARMISTIZIO_SESSION", "{}")).items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+    if not shutil.which("kdialog"):
+        here = os.path.dirname(os.path.realpath(__file__))
+        path = ":".join(p for p in os.environ.get("PATH", "").split(":") if os.path.realpath(p) != here)
+        real = shutil.which("zenity", path=path)
+        if real:
+            os.execv(real, [real, *sys.argv[1:]])
+        sys.exit("zenity: neither kdialog nor zenity is installed")
+
+    options, filters, words = {}, [], sys.argv[1:]
+    while words:
+        name, equal, value = words.pop(0).removeprefix("--").partition("=")
+        if name in VALUES:
+            if not equal:
+                value = words.pop(0) if words else ""
+            if name == "file-filter":
+                filters.append(value)
+            options[name] = value
+        elif name in FLAGS:
+            options[name] = True
+        else:
+            sys.exit(f"zenity: --{name} is not supported by ARMistizio")
+
+    command = ["kdialog"]
+    if options.get("title"):
+        command += ["--title", options["title"]]
+    if "file-selection" in options:
+        start = options.get("filename") or os.path.expanduser("~")
+        if "directory" in options:
+            command += ["--getexistingdirectory", start]
+        else:
+            if "multiple" in options:
+                command += ["--multiple", "--separate-output"]
+            command += ["--getsavefilename" if "save" in options else "--getopenfilename", start]
+            names = []
+            for text in filters:  # "Images | *.png *.jpg", or only the patterns
+                label, bar, patterns = text.rpartition("|")
+                names.append(f"{label.strip().split('(')[0].strip() or patterns.strip()} ({patterns.strip()})")
+            if names:
+                command.append("\n".join(names))
+        code, output = run(command)
+        if code == 0:
+            print(options.get("separator", "|").replace("\\n", "\n").join(output.splitlines()))
+        return 1 if code else 0
+
+    text = options.get("text") or " "
+    if "question" in options:
+        extra = options.get("extra-button")
+        command += ["--yes-label", options.get("ok-label") or "OK"]
+        if extra:
+            command += ["--no-label", extra, "--cancel-label", options.get("cancel-label") or "Cancel", "--yesnocancel", text]
+        else:
+            command += ["--no-label", options.get("cancel-label") or "Cancel", "--yesno", text]
+        code = run(command)[0]
+        if extra and code == 1:
+            print(extra)
+        return 1 if code else 0
+    for name, option in (("info", "--msgbox"), ("warning", "--sorry"), ("error", "--error")):
+        if name in options:
+            return 1 if run([*command, option, text])[0] else 0
+    sys.exit("zenity: this dialog is not supported by ARMistizio")
+
+
+def run(command):
+    import subprocess
+    result = subprocess.run(command, stdout=subprocess.PIPE, text=True, check=False)
+    return result.returncode, result.stdout
+
+
+sys.exit(main())

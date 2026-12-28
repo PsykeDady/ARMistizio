@@ -69,13 +69,31 @@ class Backend(QObject):
     def tr_(self, text):
         return _(text)
 
+    def stamps(self):
+        """Changes when a program is added, updated or removed, also from outside
+        this window: a launcher or a terminal. The menu entry, which gives
+        the icon, is written after the state: it counts too."""
+        def stamp(path):
+            try:
+                found = os.stat(path)
+                return found.st_mtime_ns, found.st_ino, found.st_size
+            except OSError:
+                return None
+        return [stamp(self.env.state_file), *(stamp(programs.menu_file(name)) for name in self.env.programs)]
+
+    @Slot()
     def reload(self):
         """Read the state again and rebuild the list."""
+        before = self.stamps()
         try:
             self.env = Environment(self.env.data)
+            # The state as it was before reading: a later change is seen by poll.
+            before = [before[0], *self.stamps()[1:]]
         except Error as e:
+            self.seen = before
             self.message.emit(_("Something went wrong"), str(e))
             return
+        self.seen = before
         self.info = {}
         for name, program in self.env.programs.items():
             entry = programs.read_desktop(programs.menu_file(name))
@@ -95,6 +113,10 @@ class Backend(QObject):
 
     @Slot()
     def poll(self):
+        # During an operation of this window the list is read at its end.
+        if not self.process and self.stamps() != self.seen:
+            self.reload()
+            return
         for name, (process, output, _begin) in list(self.started.items()):
             if process.poll() is not None:
                 del self.started[name]

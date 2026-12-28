@@ -1,0 +1,5 @@
+# The chromium, electron and gtk3 tags are enough.
+[tested]
+version = "7.2.3"
+device = "HONOR ROD2-W09, Arch Linux ARM under PRoot, box64 0.4.4"
+result = "from the .deb, in a virtual Wayland session: first page in about 30 seconds, HTTPS and WebGL on the GPU work, the mode without account works. The first time it may say that it cannot connect (its database is still being prepared): try again or restart it. Adding services, accounts, notifications and long use not tried"

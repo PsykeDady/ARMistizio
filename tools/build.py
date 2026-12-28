@@ -19,7 +19,7 @@ CLANG = ["clang", "--target=x86_64-linux-gnu", "-shared", "-fPIC", "-O2", "-Wall
          "-ffreestanding", "-fno-builtin", "-fno-stack-protector", "-nostdlib", "-fuse-ld=lld"]
 LIBRARIES = {"libbox64fix.so": "box64fix.c", "libredirect.so": "redirect.c",
              "libgtk3fix.so": "gtk3fix.c", "libchromiumfix.so": "chromiumfix.c",
-             "libx11fix.so": "x11fix.c"}
+             "libx11fix.so": "x11fix.c", "libexecfix.so": "execfix.c"}
 
 
 def inputs():
@@ -73,7 +73,8 @@ def build(out):
             put(name, os.path.join(app, name), 0o644)
     put("data/armistizio.desktop", os.path.join(root, "share/applications/armistizio.desktop"), 0o644)
     put("data/armistizio.svg", os.path.join(root, "share/icons/hicolor/scalable/apps/armistizio.svg"), 0o644)
-    put("fixes/bwrap", os.path.join(app, "fixes/bwrap"), 0o755)
+    for name in ("bwrap", "zenity"):
+        put("fixes/" + name, os.path.join(app, "fixes", name), 0o755)
     for library, source in LIBRARIES.items():
         target = os.path.join(app, "fixes", library)
         subprocess.run(CLANG + [f"-Wl,-soname,{library}", "-o", target,

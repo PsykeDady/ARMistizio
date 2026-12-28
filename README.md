@@ -3,9 +3,10 @@
 Esegue programmi **Linux x86-64** su computer e tablet **ARM64**, tramite un
 *runner*: per ora [box64](https://github.com/ptitSeb/box64).
 
-**Stato: in sviluppo (0.5.0).** Ci sono la finestra e il comando da terminale;
+**Stato: in sviluppo (0.6.1).** Ci sono la finestra e il comando da terminale;
 per ciò che manca vedi [requirements.md](requirements.md). Programmi provati
-finora: Geany, KDiff3, Meld, Vivaldi e ArtCraft Launcher.
+finora: Geany, KDiff3, Meld, Vivaldi, ArtCraft Launcher (con PhotoCraft e
+WordCraft) e Ferdium (Electron).
 
 > I programmi x86 girano con i permessi dell'utente e **senza isolamento**.
 > Vivaldi parte senza la sua sandbox, che su Android senza root non può
@@ -25,6 +26,7 @@ armistizio import FILE      # importa un file o una cartella; di nuovo: lo sosti
 armistizio search editor    # cerca nei repository ufficiali Arch x86-64
 armistizio install geany    # installa, con le librerie necessarie
 armistizio run geany        # avvia (oppure dal menu: "Geany (x86)")
+armistizio open FILE        # avvia un'AppImage, importandola la prima volta
 armistizio stop geany       # chiude (--force: termina subito)
 armistizio list
 armistizio update           # aggiorna programmi e librerie
@@ -53,7 +55,7 @@ qualcosa, l'installer indica il comando da usare. La disinstallazione rimuove
 solo i file installati: i dati in `~/.local/share/armistizio` restano.
 
 Per la finestra servono `pyside6` e `kirigami`, per le AppImage
-`squashfs-tools`. Quando manca qualcosa ARMistizio dice a cosa serve e il comando
+`squashfs-tools`, per scegliere i file in alcuni programmi `kdialog`. Quando manca qualcosa ARMistizio dice a cosa serve e il comando
 per installarlo, senza installare nulla da solo; il controllo completo è in
 **Controllo del sistema** nel menu della finestra, o `armistizio doctor`.
 

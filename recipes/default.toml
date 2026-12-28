@@ -17,7 +17,7 @@ skip_packages = [
 ]
 
 # x86 libraries loaded before the program (from fixes/).
-preload = ["libbox64fix.so", "libredirect.so"]
+preload = ["libbox64fix.so", "libredirect.so", "libexecfix.so"]
 
 [env]
 GIO_MODULE_DIR = "{root}/usr/lib/gio/modules"
@@ -51,3 +51,13 @@ solution = "BOX64_AVX=1: programs see AVX but not AVX2"
 symptom = "rare crash at start, in box64's my_mmap64 (MmaplistName)"
 cause = "box64 0.4.4 records mapped files for its cache with data shared by threads without a lock"
 solution = "BOX64_DYNACACHE=0"
+
+[[fix]]
+symptom = "a launcher installs AppImages that do not start: Cannot mount AppImage"
+cause = "there is no FUSE, and nothing starts the x86 programs inside"
+solution = "libexecfix.so gives them to ARMistizio, which imports them the first time"
+
+[[fix]]
+symptom = "the dialog to choose a file or a folder does not open"
+cause = "the desktop portal refuses the program: it cannot read /proc/PID/root"
+solution = "fixes/zenity: programs that try zenity next get the dialogs of KDE"

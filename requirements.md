@@ -90,7 +90,7 @@ Priorità: **M** = prima versione, **S** = subito dopo, **F** = futuro.
 ## 6. Prima versione: criteri di accettazione
 
 - [ ] Vivaldi x86-64 si importa da cartella e da `.deb`, si avvia dal menu e apre una pagina web. (Fatto tranne l'avvio dal menu; crash saltuario all'avvio da capire.)
-- [ ] Un'app Electron x86-64 si importa e si avvia.
+- [x] Un'app Electron x86-64 si importa e si avvia (Ferdium).
 - [x] Geany (GTK) e KDiff3 (Qt) x86-64 si installano dal catalogo e si avviano.
 - [x] Un'AppImage si importa senza FUSE (ArtCraft Launcher).
 - [x] Un file ARM64, uno Windows e uno danneggiato vengono rifiutati con un messaggio comprensibile.

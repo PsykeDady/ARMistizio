@@ -1,0 +1,12 @@
+# Programs made with Electron. The chromium tag applies to them too: this one
+# comes after it. Tried with Ferdium.
+[match]
+files = ["*/resources/app.asar", "*/LICENSE.electron.txt"]
+
+[env]
+BOX64_MALLOC_HACK = "1"
+
+[[fix]]
+symptom = "crash (SIGILL) some seconds after start, before the first page"
+cause = "Electron's free refuses memory of the native libc: with 0 and 2 box64 gives it to some parts of the program"
+solution = "BOX64_MALLOC_HACK=1: the whole program uses its own malloc"

@@ -1,0 +1,5 @@
+# The winit tag is enough.
+[tested]
+version = "0.24.6"
+device = "HONOR ROD2-W09, Arch Linux ARM under PRoot, box64 0.4.4"
+result = "started from ArtCraft Launcher: the window opens in seconds, choosing and opening a PNG works (X11). Writing over an existing file fails (box64 cannot read extended attributes; seen with its preferences): save with a new name. Pen, Caps Lock and screen colour profile are not available; editing and long use not tried"

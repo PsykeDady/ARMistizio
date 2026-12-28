@@ -1,6 +1,6 @@
 # memory.md — ARMistizio (AI operational memory)
 
-State 2026-12-27 (0.5.0): installer, CLI (`gui search install import run stop list update remove recipe doctor`), import of folder/archive/.deb/AppImage and window work. Tested with Geany, KDiff3, Meld, Vivaldi, ArtCraft Launcher. Missing: Electron app, delivery through ArchDroid. Formerly named GUIBox64. Scope and acceptance: `requirements.md`. Rules: `AGENTS.md`.
+State 2026-12-28 (0.6.1, installed on the tablet): installer, CLI (`gui search install import open run stop list update remove recipe doctor`), import of folder/archive/.deb/AppImage and window work. Tested with Geany, KDiff3, Meld, Vivaldi, ArtCraft Launcher + PhotoCraft/WordCraft, Ferdium (Electron). Missing: delivery through ArchDroid. Formerly named GUIBox64. Scope and acceptance: `requirements.md`. Rules: `AGENTS.md`.
 Tags: [V] verified on the tablet, [P] proposal, [U] unverified.
 
 ## Goal
@@ -12,6 +12,12 @@ GUI to import and run x86-64 **Linux** programs on ARM64 through box64, with per
 - `app/src/main/assets/guest/archdroid-env.sh`: session env (sandbox off for native browsers/Electron).
 - `scripts/app-doctor.sh`: run commands in the guest over ADB (debug APK).
 - Optional programs in the app: `ArchRuntime.EXTRAS` + `ID-setup.sh`: likely delivery path for ARMistizio [P].
+
+## Related repo: `../box64_ARMistizio` (operator's fork, github PsykeDady/box64_ARMistizio, branch main = 0.4.5 development)
+- Versions our box64 changes; no upstream pull request (operator, 2026-12-27; upstream refuses AI-written code). Renamed 2026-12-28; README opens with our section crediting ptitSeb's box64 (MIT, keep LICENSE). Its README.md has CRLF line ends: keep them. Has its own `AGENTS.md` and `MEMORY.md` (2026-12-28): list box64 changes there.
+- 2026-12-27: xattr + ppoll lines added in `src/emu/x64syscall.c`, pushed 2026-12-28 (`f0832e6db`). ArchDroid still builds the official 0.4.4; the switch is a TODO in `../ArchDroid/MEMORY.md`, done by the operator's other PC: do not do it here.
+- main replaced `BOX64_MALLOC_HACK` with another allocator model (#4728): the variable is ignored there. Tried 2026-12-27 [V, scratch build, not installed], ctest 63/63, one or two starts of 20-42 s each, no crash: Geany, WordCraft (paste), PhotoCraft (overwrites its settings), Ferdium, Vivaldi (page, WebGL). So main can be the base. Not tried: which of our fixes are now superfluous, long use, KDiff3, Meld.
+- Building regenerates `src/wrapped/generated/functions_list.txt` in the sources: not a change to commit.
 
 ## Test device
 HONOR ROD2-W09, Snapdragon 8s Gen 3 (SM8635), Adreno 735, ~11 GiB RAM shared with Android 16, 4K pages, kernel 6.1. Arch Linux ARM + Plasma 6.8 (Wayland) under PRoot, no root.
@@ -25,11 +31,13 @@ HONOR ROD2-W09, Snapdragon 8s Gen 3 (SM8635), Adreno 735, ~11 GiB RAM shared wit
 - `src/armistizio/imports.py`: import, everything untrusted. Type from content, not extension (bsdtar only on known magics: its mtree format could read any file). AppImage = squashfs after the ELF part, `unsquashfs`. `clean()`: absolute links rewritten inside, links leading outside removed. `find_main()`: recipe/user → desktop Exec → name match → `Choice`. Files in `programs/NAME/files`; state entry has `imported`, `files`, `packages`, `folders` (of bundled libs). Importing again replaces files, keeps data.
 - Imported programs: `packages_for` maps needed libraries to Arch packages (`pacman -F`, 60 MB list downloaded only when needed), all from outside the program as for repository ones. Libraries opened while running are invisible: put their packages in the tag (`packages`, used for imports only).
 - `doctor.py`: single list `NEEDS` (purpose, package, essential or optional) for doctor, installer, errors (`advice()`) and window. Suggests the command, never installs (operator: same approach as AQtRunCat's Dependency Advisor). Optional missing = exit 0, no banner.
-- `ui.py`: questions/progress; with `ARMISTIZIO_FRONTEND=1` as `\x1f`-lines on stdout, answers on stdin. `gui.py`+`gui.qml`: runs the same command as child process, never changes anything itself. Two sections (operator's design): installed programs / install (drop, file, folder, path, repository search). `i18n.py`: `_("English {x}", x=...)`, Italian dict; tests check placeholders.
+- `ui.py`: questions/progress; with `ARMISTIZIO_FRONTEND=1` as `\x1f`-lines on stdout, answers on stdin. `gui.py`+`gui.qml`: runs the same command as child process, never changes anything itself. List reloads by itself when `state.json` or a menu entry changes (`Backend.stamps`, checked by the 2 s poll, not during its own operation), or with "Reload list"/F5. Two sections (operator's design): installed programs / install (drop, file, folder, path, repository search). `i18n.py`: `_("English {x}", x=...)`, Italian dict; tests check placeholders.
 - `programs.processes()`: running programs = `/proc/PID/exe` is box64 and `ARMISTIZIO_PROGRAM`/`ROOT` in its environ (cmdline is rewritten by box64).
-- Recipes (operator's decision: name "ricette", tags shared by several programs): `recipes/default.toml` → `recipes/tags/TAG.toml` (automatic when the program uses a library in `[match]`, or named in `tags = []` of the program's recipe) → `recipes/programs/NAME.toml` (`packages`, `args`, `env`, `preload`, `[tested]`). Lists add up, later env wins. Put a correction at the widest level where it is true; each needs a `[[fix]]` with symptom/cause/solution. `[match]` takes patterns on `libraries` and `files`, and `contents` = texts inside the executable. `names = []` in a program recipe: other package names. Empty env value = variable removed. `executable =` overrides the program found in the package. Scripts run through the x86 interpreter of their `#!` (`binary_of`). Tags: gtk3, qt6, python, winit, chromium (tried with Vivaldi only). To do: electron, gtk4, personal recipes in the user's folder.
+- Recipes (operator's decision: name "ricette", tags shared by several programs): `recipes/default.toml` → `recipes/tags/TAG.toml` (automatic when the program uses a library in `[match]`, or named in `tags = []` of the program's recipe) → `recipes/programs/NAME.toml` (`packages`, `args`, `env`, `preload`, `[tested]`). Lists add up, later env wins. Put a correction at the widest level where it is true; each needs a `[[fix]]` with symptom/cause/solution. `[match]` takes patterns on `libraries` and `files`, and `contents` = texts inside the executable. `names = []` in a program recipe: other package names. Empty env value = variable removed. `executable =` overrides the program found in the package. Scripts run through the x86 interpreter of their `#!` (`binary_of`). Tags: gtk3, qt6, python, winit, chromium, electron (loaded after chromium: wins). To do: gtk4, personal recipes in the user's folder.
 - `tests/test_core.py`: offline, makes a signed repo; tests run in parallel, ~40 s; one: `Core.NAME`. `tests/test_gui.py [DIR]`: offscreen real clicks with a fake command, screenshots in DIR.
 - Program files: `share/armistizio/app/`. User data: rest of `~/.local/share/armistizio/`, never touched by install.sh.
+- AppImages started by x86 programs: `fixes/execfix.c` (default preload, hooks exec*/posix_spawn*) → `armistizio open FILE` → import on first use or when path/size/mtime (`origin` in the state) changed, without questions, then run. `ARMISTIZIO_SESSION` (JSON) holds the desktop's own values of the variables changed for a program: `restore_session()` puts them back in nested commands.
+- `fixes/zenity`: zenity options → KDialog. rfd (Rust) falls back to zenity because the portal refuses every program ("Unable to open /proc/PID/root").
 - `fixes/`: compatibility sources (see Geany case). `tests/test_install.sh [options|cycle|running|system]`: 4 parallel groups, ~12 s, temp dirs only.
 
 ## Platform constraints
@@ -74,7 +82,16 @@ Test runs over ADB: run as the session user (`runuser -u USER`) with the session
 ## Case study: ArtCraft Launcher 0.21.3 AppImage (Rust, winit/egui) [V 2026-12-27]
 Imported in a fresh environment (7 s), window at <14 s, catalogue loads, wgpu on Turnip Vulkan, `stop` works (X11). It also has a native ARM build.
 - No window on X11: x11-dl needs every libX11 function; box64 lacks Xcms*, XESet*, XGetPixel... → `fixes/x11fix.c` (dlsym). No window on Wayland: raw `ppoll` syscall (271) unsupported in box64 → X11.
+- Its apps [V, real click on Open, 2026-12-27]: PhotoCraft 0.24.6 opens in <5 s import included; PNG chosen through the KDE dialog opens. Launcher installs as Flatpak unless a custom folder is set (then AppImage): Flatpaks cannot run here.
+- OPEN: box64 0.4.4 lacks raw syscalls 188-193, 197-199 (xattr) and 271 (ppoll), but has listxattr: rustix calls them inline, so no preload can help. Effect: no clipboard (WordCraft says it cannot read the picture, whatever is copied), PhotoCraft cannot overwrite files (each has `security.selinux`), no pen/Caps Lock, no Wayland for winit.
+  Fix [V 2026-12-27, scratch build, not installed]: 10 lines in `syscallwrap[]` of box64 `src/emu/x64syscall.c`: `[N] = {__NR_name, ARGS}`, args 5 for set*, 4 for get*, 2 for remove*, 5 for ppoll. With it: paste of text in WordCraft and overwriting PhotoCraft's settings work, X server errors gone. Pasting a picture works with the fork [V 2026-12-28], fails with 0.4.4. Not tried: copying out, pen. To put in ArchDroid's `box64-setup.sh` (new stamp value, or it will not rebuild): needs the operator's consent. Report upstream too. Build ~5 min with -j3.
+- Single instance by local port: a second copy for tests needs a preload changing the port in `bind`.
 - AppRun is a shell script: never run; its x86 child could not start without binfmt anyway.
+
+## Case study: Ferdium 7.2.3 .deb (Electron, Chrome 150) [V 2026-12-27, virtual KWin]
+- SIGILL ~12 s after start in PartitionAlloc's `free` with `BOX64_MALLOC_HACK` 2 (2/2) and SIGSEGV with 0 (1/1); with 1 no crash (8/8 runs of 24-45 s) → tag electron. 1 not tried with Vivaldi (might also help its `corrupted top size`).
+- First use without account: "cannot connect" because the internal server is still creating its database (timeout inside Ferdium); second start fine.
+- Test by `--remote-debugging-port` + node WebSocket, `--user-data-dir` for parallel profiles. SIGILL after "D-Bus connection was disconnected" is only the end of the test's bus.
 
 ## Case study: Geany 2.1-2 x86-64 from Arch repos [V 2026-12-26]
 Tested on the tablet, 30 s runs. X11: window with `prova.c` open at ~6 s, no crash. Wayland: alive 30 s, window not seen by any check. Also OK on X11: typing, saving, menus, View options, open/preferences/find dialogs, close. Not tested: keyboard shortcuts, plugins, printing, long use.
@@ -105,10 +122,11 @@ Tested on the tablet, 30 s runs. X11: window with `prova.c` open at ~6 s, no cra
 - breeze icons are excluded at extraction (tens of thousands of files, very slow under PRoot).
 
 ## Next steps
-State at the end of 2026-12-27: 0.5.0 installed on the tablet, icon and drag from Dolphin confirmed by the operator; all three test suites pass. Work may still be uncommitted: check `git status` (commits belong to the operator).
-1. Ask the operator how it went: import and start of ArtCraft from the window and the menu, use with fingers, GTK/X11 programs (Geany) at the right size after the scale repair. If all is well they can delete `~/.config/armistizio-backup-scala`.
-2. An Electron app: the operator has to choose it; write its tag (`chromium` already matches those with chrome_crashpad_handler).
+State at the end of 2026-12-28: 0.6.1 installed; the operator confirmed the list reloads by itself; all three suites pass. Work since 6498d6c (0.6.0 + 0.6.1) not committed when this was written: check `git status`. The operator is about to restart the tablet and install a new ArchDroid; box64 was still the official 0.4.4. `./install.sh` closes running ARMistizio programs: the operator runs it. They can delete `~/.config/armistizio-backup-scala`.
+1. Operator: try Ferdium with real services (WordCraft started from the launcher).
+2. FIRST at the next session: did the new ArchDroid bring the fork? `box64 --version` (fork = 0.4.5; `/usr/local/lib/archdroid/extras/box64`). If still 0.4.4: box64 must be installed again from the panel, or the APK does not have the switch yet (TODO in `../ArchDroid/MEMORY.md`, the other PC's job).
+   If fork: operator tries paste in WordCraft, saving over a file in PhotoCraft, copying out, pen. Then start every recipe's program, drop superfluous fixes one at a time (`BOX64_MALLOC_HACK` is ignored there; candidates: thread_atexit in `box64fix.c`, Vulkan names in `chromiumfix.c`), and update the box64 version in the recipes' `[tested]`.
 3. Delivery through ArchDroid, installing every package of `doctor.NEEDS` too (tablet-only rule: no manual commands).
-4. Vivaldi: intermittent `malloc(): corrupted top size` at start (see its case study).
-5. Offered, no answer yet: "Install" button that opens a terminal with the pacman command; "Try without installing" from a path; report of the box64 bugs to its authors (thread_atexit, XDeqAsyncHandler, AVX2, Vulkan resolveSymbol, RecordEnvMappings race, missing libX11 functions, ppoll syscall).
+4. Vivaldi: intermittent `malloc(): corrupted top size` at start; try `BOX64_MALLOC_HACK=1`.
+5. Offered, no answer yet: "Install" button that opens a terminal with the pacman command; "Try without installing" from a path. Box64 bugs are fixed in our fork, no pull requests upstream (still there: XDeqAsyncHandler, RecordEnvMappings race; AVX2 and missing libX11 functions to check).
 6. SuperTuxKart later. Open decisions: `requirements.md` §7.

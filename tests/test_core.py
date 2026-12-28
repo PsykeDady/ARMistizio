@@ -283,6 +283,8 @@ class Core(unittest.TestCase):
     def test_shipped_recipes(self):
         for files in (["chrome_crashpad_handler"], ["opt/x/chrome_crashpad_handler"]):
             self.assertEqual(programs.load_recipe(REPO, "x", files=files)["tags"], ["chromium"])
+        electron = programs.load_recipe(REPO, "x", files=["opt/x/chrome_crashpad_handler", "opt/x/resources/app.asar"])
+        self.assertEqual((electron["tags"], electron["env"]["BOX64_MALLOC_HACK"]), (["chromium", "electron"], "1"))
         self.assertEqual(programs.load_recipe(REPO, "vivaldi-stable")["executable"], "opt/vivaldi/vivaldi-bin")
         with open(self.dir + "/rust", "wb") as f:
             f.write(b"..XcmsAddColorSpace..")
@@ -422,6 +424,110 @@ class Core(unittest.TestCase):
         with self.assertRaisesRegex(Error, "damaged"):
             self.load(path)
         self.assertEqual(self.run_program("my_tool")[0], 7, "the old one still works")
+
+    def appimage(self, name, files):
+        image = os.path.join(self.dir, "image")
+        sh("mksquashfs", self.tree(files), image, "-quiet", "-no-progress", "-noappend", "-comp", "zstd")
+        path = os.path.join(self.dir, name)
+        with open(image, "rb") as f, open(path, "wb") as out:
+            out.write(self.program[:8] + b"AI\x02" + self.program[11:] + f.read())
+        os.chmod(path, 0o755)
+        return path
+
+    def open_file(self, path, *args):
+        """(exit status, what was imported, messages) of "armistizio open"."""
+        with (contextlib.redirect_stdout(io.StringIO()) as output, contextlib.redirect_stderr(io.StringIO()) as errors,
+              mock.patch.object(cli, "command_path", lambda: "/x/armistizio"), mock.patch("shutil.which", self.which)):
+            code = cli.open_(self.env(), self.app, types.SimpleNamespace(file=path, args=list(args)))
+        return code, output.getvalue(), errors.getvalue()
+
+    @staticmethod
+    def which(name, _real=shutil.which, **options):
+        return None if name == "notify-send" else _real(name, **options)
+
+    @unittest.skipUnless(shutil.which("mksquashfs"), "needs squashfs-tools")
+    def test_open(self):
+        path = self.appimage("Tool-1.0.AppImage", {"usr/bin/tool": self.program})
+        code, output, errors = self.open_file(path)
+        self.assertEqual(code, 7, errors)
+        self.assertIn("tool 1.0", output)
+        self.assertIn("only the first time", errors)
+        code, output, errors = self.open_file(path, "crash")
+        self.assertEqual((output, "crashed" in errors), ("", True), "not imported again, arguments passed")
+        self.appimage("Tool-1.0.AppImage", {"usr/bin/tool": self.program, "new": "x"})
+        self.assertIn("It replaces", self.open_file(path)[1])
+        self.assertTrue(os.path.exists(self.program_file("tool", "new")))
+        self.assertEqual(list(self.env().programs), ["tool"])
+        for wrong in ("/absent", self.top + "/p.c"):
+            self.assertEqual(self.open_file(wrong)[0], 1)
+
+    def test_started_by_program(self):
+        """An x86 program that starts an AppImage: ARMistizio gets it, with the
+        environment of the desktop. Other files are started as always."""
+        sys.path.insert(0, os.path.join(REPO, "tools"))
+        import build
+        with open(self.dir + "/c.c", "w", encoding="utf-8") as f:
+            f.write("int execv(const char *p, char **a) { return 0; }\n")
+        sh(*CLANG, "-shared", "-fPIC", "-Wl,-soname,libc.so.6", "-o", self.dir + "/libc.so.6", self.dir + "/c.c")
+        with open(self.dir + "/e.c", "w", encoding="utf-8") as f:
+            f.write("""extern int execv(const char *, char **);
+__attribute__((naked)) void _start(void) { __asm__("mov %rsp, %rdi\\nand $-16, %rsp\\ncall go"); }
+void go(char **stack) { execv(stack[2], stack + 2); __asm__ volatile("syscall" : : "a"(231L), "D"(9L)); }
+""")
+        sh(*CLANG, "-pie", "-fPIE", "-Wl,-dynamic-linker,/lib64/ld-linux-x86-64.so.2",
+           "-o", self.dir + "/e", self.dir + "/e.c", self.dir + "/libc.so.6")
+        os.mkdir(self.app + "/fixes")
+        sh(*build.CLANG, "-o", self.app + "/fixes/libexecfix.so", os.path.join(REPO, "fixes/execfix.c"))
+        with open(self.app + "/recipes/programs/launcher.toml", "w", encoding="utf-8") as f:
+            f.write('preload = ["libexecfix.so"]\n')
+        with open(self.dir + "/e", "rb") as f:
+            self.load(self.tar("launcher.tar.gz", {"launcher": f.read()}))
+        report = self.dir + "/report"
+        for name in ("command", "other"):
+            with open(os.path.join(self.dir, name), "w", encoding="utf-8") as f:
+                f.write(f'#!/bin/sh\nprintf "%s\\n" "$0" "$@" "$XDG_DATA_HOME" > "{report}"\n'
+                        f'printf %s "$ARMISTIZIO_SESSION" > "{report}.session"\n')
+            os.chmod(os.path.join(self.dir, name), 0o755)
+        image = os.path.join(self.dir, "x.AppImage")
+        with open(image, "wb") as f:
+            f.write(self.program[:8] + b"AI\x02" + self.program[11:])
+        inside = os.path.join(self.data, "armistizio/programs/launcher/data")
+        with mock.patch("sys.argv", [self.dir + "/command"]):
+            for file, expected in ((image, [self.dir + "/command", "open", image, "a b", inside]),
+                                   (self.dir + "/other", [self.dir + "/other", "a b", inside])):
+                self.assertEqual(self.run_program("launcher", file, "a b")[0], 0)
+                with open(report, encoding="utf-8") as f:
+                    self.assertEqual(f.read().splitlines(), expected)
+        with open(report + ".session", encoding="utf-8") as f:
+            saved = f.read()
+        with mock.patch.dict(os.environ, {"ARMISTIZIO_SESSION": saved, "XDG_DATA_HOME": inside, "BOX64_NOBANNER": "1"}):
+            programs.restore_session()
+            self.assertEqual(os.environ["XDG_DATA_HOME"], self.data)
+            self.assertNotIn("BOX64_NOBANNER", os.environ)
+            self.assertNotIn("ARMISTIZIO_SESSION", os.environ)
+
+    def test_zenity(self):
+        """The options of rfd, given to a KDialog that writes down its own."""
+        folder = os.path.join(self.dir, "bin")
+        os.mkdir(folder)
+        with open(folder + "/kdialog", "w", encoding="utf-8") as f:
+            f.write(f'#!/bin/sh\nprintf "%s\\n" "$@" > {self.dir}/said\nprintf "$ANSWER"\nexit $CODE\n')
+        os.chmod(folder + "/kdialog", 0o755)
+
+        def ask(*args, answer="", code=0):
+            result = subprocess.run([sys.executable, os.path.join(REPO, "fixes/zenity"), *args], capture_output=True, text=True,
+                                    check=False, env={**os.environ, "PATH": folder + ":/usr/bin", "ANSWER": answer, "CODE": str(code)})
+            with open(self.dir + "/said", encoding="utf-8") as f:
+                return result.returncode, result.stdout, f.read().splitlines()
+
+        self.assertEqual(ask("--file-selection", "--directory", "--title", "T", answer="/a b\\n"),
+                         (0, "/a b\n", ["--title", "T", "--getexistingdirectory", self.dir]))
+        self.assertEqual(ask("--file-selection", "--multiple", "--separator=|", "--file-filter", "Images | *.png *.jpg",
+                             "--filename=/x", answer="/a\\n/b\\n"),
+                         (0, "/a|/b\n", ["--multiple", "--separate-output", "--getopenfilename", "/x", "Images (*.png *.jpg)"]))
+        self.assertEqual(ask("--file-selection", "--save", "--confirm-overwrite", code=1)[:2], (1, ""))
+        self.assertEqual(ask("--question", "--text", "Q", "--ok-label", "Yes", "--extra-button", "No", code=1)[:2], (1, "No\n"))
+        self.assertEqual(ask("--error", "--no-markup", "--text", "E")[2], ["--error", "E"])
 
     def test_import_refused(self):
         arm = bytearray(self.program)

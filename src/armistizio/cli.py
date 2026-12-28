@@ -136,6 +136,7 @@ def import_(env, app_dir, args):
     """Import a program from a file or a folder; again: replace it, keeping its data."""
     path = os.path.abspath(args.file)
     kind = imports.inspect(path)
+    origin = origin_of(path)  # before reading it: a change during the import is noticed
     with env.lock(), imports.staging(env.data) as (files, work):
         need_space(env, tree_size(path) if kind == "folder" else os.path.getsize(path) * 6)
         print(_("Reading {file} ...", file=os.path.basename(path)), flush=True)
@@ -160,6 +161,8 @@ def import_(env, app_dir, args):
         env.refresh()
         entry = {"imported": True, "version": found["version"], "source": os.path.basename(path), "executable": executable,
                  "desktop": desktop, "files": listed}
+        if kind != "folder":
+            entry["origin"] = origin
         entry["packages"] = programs.packages_for(env, files, executable, listed, own["skip_packages"])
         before = set(env.programs)
         # The tags depend on all the libraries, known once they are here: first
@@ -182,6 +185,35 @@ def import_(env, app_dir, args):
         programs.write_menu(env, name, command_path())
     say_installed(env, app_dir, name, missing)
     return 0
+
+
+def origin_of(path):
+    """What tells whether a file is the one imported before."""
+    info = os.stat(path)
+    return [os.path.realpath(path), info.st_size, info.st_mtime_ns]
+
+
+def open_(env, app_dir, args):
+    """Start the program in a file, importing it when it is new or changed.
+    Used for the AppImages started by x86 programs (fixes/execfix.c): nobody is
+    there to answer, and who starts it already has the user's permissions."""
+    try:
+        path = os.path.realpath(args.file)
+        imports.inspect(path)
+        origin = origin_of(path)
+
+        def known(parts):
+            return next((n for n, p in env.programs.items() if p.get("origin", [])[:parts] == origin[:parts]), None)
+
+        name = known(3)
+        if name is None:
+            programs.tell(_("Preparing {file}: only the first time, it can take some minutes.", file=os.path.basename(path)))
+            import_(env, app_dir, argparse.Namespace(file=path, name=known(1), executable=None, yes=True))
+            name = known(3)
+    except Error as e:
+        programs.tell(str(e))
+        return 1
+    return programs.run(env, app_dir, name, args.args)
 
 
 def print_tested(recipe):
@@ -311,6 +343,9 @@ def main(app_dir, argv=None):
     sub = command("run", _("start an installed program"))
     sub.add_argument("name")
     sub.add_argument("args", nargs=argparse.REMAINDER, help=_("files or options for the program"))
+    sub = command("open", _("start the program in a file, importing it if needed"))
+    sub.add_argument("file", metavar="FILE")
+    sub.add_argument("args", nargs=argparse.REMAINDER, help=_("files or options for the program"))
     sub = command("stop", _("close a running program"))
     sub.add_argument("name")
     sub.add_argument("--force", action="store_true", help=_("end it at once: unsaved work is lost"))
@@ -322,6 +357,7 @@ def main(app_dir, argv=None):
     command("recipe", _("show the corrections applied to an installed program")).add_argument("name")
     command("doctor", _("check what ARMistizio needs on this system (read-only)"))
     args = parser.parse_args(argv)
+    programs.restore_session()
 
     if args.command is None:
         parser.print_help()
@@ -344,7 +380,7 @@ def main(app_dir, argv=None):
             return search(env, args)
         if args.command == "list":
             return show(env, args)
-        return {"install": install, "import": import_, "update": update, "remove": remove, "recipe": recipe, "stop": stop}[args.command](env, app_dir, args)
+        return {"install": install, "import": import_, "open": open_, "update": update, "remove": remove, "recipe": recipe, "stop": stop}[args.command](env, app_dir, args)
     except Error as e:
         print(f"armistizio: {e}", file=sys.stderr)
         return 1

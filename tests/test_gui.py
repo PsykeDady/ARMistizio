@@ -27,7 +27,7 @@ from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from armistizio import gui  # noqa: E402
+from armistizio import gui, programs  # noqa: E402
 from armistizio.environment import Environment  # noqa: E402
 
 # Behaves like the real command: ui.py and the messages are the real ones.
@@ -212,6 +212,28 @@ def main():
     click("Avvia")
     wait(lambda: shown("SIGSEGV"), "message of a crash")
     click("Chiudi")
+
+    # A program added from outside, as "armistizio open" does for a launcher:
+    # it appears by itself, its icon too, which is written after the state.
+    outside = Environment(top + "/armistizio")
+    outside.programs["fuori"] = dict(outside.programs["prova"])
+    outside.save()
+    wait(lambda: shown("fuori"), "program added from outside")
+    entry = programs.menu_file("fuori")
+    os.makedirs(os.path.dirname(entry), exist_ok=True)
+    with open(entry, "w", encoding="utf-8") as f:
+        f.write("[Desktop Entry]\nType=Application\nIcon=accessories-text-editor\n")
+    wait(lambda: "accessories-text-editor" in [p["icon"] for p in backend.programs], "icon of the program added from outside")
+    picture("8-outside")
+    backend.timer.stop()  # now only the button can show the change
+    del outside.programs["fuori"]
+    outside.save()
+    os.remove(entry)
+    QTest.qWait(2500)
+    assert shown("fuori")
+    click("Ricarica elenco")
+    wait(lambda: not shown("fuori"), "list reloaded with the button")
+    backend.timer.start()
 
     backend.search("editor")
     wait(lambda: backend.results, "results")
