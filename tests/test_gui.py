@@ -307,6 +307,22 @@ def main():
     outside.programs["gioco"] = {"imported": True, "runner": "proton", "proton": "GE-Proton11-20-aarch64", "title": "Gioco", "version": "1", "executable": "a"}
     outside.save()
     wait(lambda: shown("Usato da: Gioco"), "runner in use")
+    assert not next(p for p in backend.programs if p["name"] == "gioco")["patched"]
+    outside.programs["gioco"]["patches"] = ["ita.exe"]
+    outside.save()
+    wait(lambda: next(p for p in backend.programs if p["name"] == "gioco")["patched"], "patched game")
+    click("Installati")
+    wait(lambda: shown("Gioco"), "game in the list")
+    button = next(i for i in items() if i.objectName() == "menu-gioco")
+    point = button.mapToScene(QPointF(button.width() / 2, button.height() / 2))
+    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, QPoint(int(point.x()), int(point.y())))
+    wait(lambda: shown("Annulla patch"), "undo in the menu")
+    QTest.qWait(300)
+    picture("14-undo")
+    QTest.keyClick(window, Qt.Key_Escape)
+    wait(lambda: not shown("Annulla patch"), "menu closed")
+    click("Impostazioni")
+    wait(lambda: shown("Usato da: Gioco"), "back to the runners")
     del outside.programs["gioco"]
     outside.save()
     wait(lambda: not shown("Usato da: Gioco"), "game removed")

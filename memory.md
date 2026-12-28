@@ -140,7 +140,7 @@ Stages: (1) by hand, done; (2) GOG offline installers, done: `src/armistizio/win
 - Old full-screen games: pact key `fullscreen = "640x480"` → `src/armistizio/screen.py`: own rootful `Xwayland -fullscreen` of that size (widened to the shape of the screen), Wine desktop inside, window centred by a thread; KWin enlarges it with the GPU. Measured in the real session with M&M VI: 123% CPU in videos, 191% in 3D, ~30 frames/s, clicks exact. Fallback without Wayland: Proton full screen.
 - Why not Proton's own enlarging: Xwayland has no GPU here (`MESA_VK_WSI_DEBUG=sw`), each 2400x1920 picture is copied by the CPU: 345%, jerky, crackling sound. `PROTON_ENABLE_WAYLAND=1`: stops after a few frames. `desktop` key: fixed small window, never enlarged.
 - Testing under KWin without the session: `dbus-run-session kwin_wayland --virtual --width --height --scale 2 --xwayland --exit-with-session SCRIPT`; screenshots through KWin crash it (read the window with XGetImage); XTest keys need `[Xwayland] XwaylandEisNoPrompt=true` in kwinrc, the pointer does not move.
-- Operator played M&M VI (GE-Proton): sound, saves, keys work; the I key does not: to look at later (game in English? DirectInput layout?).
+- Operator played M&M VI (GE-Proton): sound, saves, keys work; the I key does not in the English game; it does with the Italian patch.
 - `waitforexitandrun` waits for the prefix's old wineserver: end it with `wineserver -k` (own WINEPREFIX only).
 - Lutris' own way fails: umu-run got the native python3 with our x86 `PYTHONHOME` (fixed in 0.8.0); then it wants a container (no namespaces).
 
@@ -153,3 +153,5 @@ State at the end of 2026-12-28: 0.6.1 installed; the operator confirmed the list
 4. Vivaldi: intermittent `malloc(): corrupted top size` at start; try `BOX64_MALLOC_HACK=1`.
 5. Offered, no answer yet: "Install" button that opens a terminal with the pacman command; "Try without installing" from a path. Box64 bugs are fixed in our fork, no pull requests upstream (still there: XDeqAsyncHandler, RecordEnvMappings race; AVX2 and missing libX11 functions to check).
 6. SuperTuxKart later. Open decisions: `requirements.md` §7.
+- Patches for Windows games [V 2026-12-28, 0.8.0]: `src/armistizio/patches.py`. Any `.exe` that is not a GOG installer (`windows.NotGame`) goes to an installed game (`cli.patch`; asks which one if several), run with its windows in the game's prefix. The game + registry before the first patch stay in `programs/NAME/unpatched`; `armistizio patch --undo NAME` or menu "Undo patches". Pact key `saves`: folders kept on undo. No change in the files, or a missing executable → restored.
+- Might and Magic VI in Italian (OGI 1.1 GOG, "Visual Patch"; includes GrayFace's MM6patch.dll) [V, real shape 640x512]: start it from the game folder, else it asks for CD 2; `startinwindow=1` in the registry → ends with EEDFADE (16 bit screen refused); I key works with it.

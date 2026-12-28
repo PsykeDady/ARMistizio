@@ -1,11 +1,17 @@
 about = "Role-playing game of 1998, Windows version from GOG."
 runner = "proton"
 fullscreen = "640x480"  # its only resolution
+saves = ["Saves"]  # kept when a patch is undone
 
 [tested]
 version = "2.1.0.42"
 device = "HONOR ROD2-W09, Arch Linux ARM under PRoot, Proton 11.0-3 (ARM64) and GE-Proton11-20"
-result = "installation, play, sound and saves work; full screen up to the 3D world; the I key does not answer"
+result = "installation, play, sound and saves work; full screen up to the 3D world. The I key does not answer in the English game; with the Italian patch of OGI (1.1 GOG) it opens the inventory, and saves made before the patch load"
+
+[[fix]]
+symptom = "with the Italian patch the game ends at once (ErrorLog.txt: external exception EEDFADE)"
+cause = "in a window the patch asks for a 16 bit screen, which is refused here"
+solution = "keep the game in full screen: startinwindow = 0 in its registry key, as it is after the installation"
 
 [[fix]]
 symptom = "full screen: jerky video, crackling sound, tiny pointer"

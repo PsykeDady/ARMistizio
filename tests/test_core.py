@@ -604,9 +604,13 @@ void go(char **stack) { execv(stack[2], stack + 2); __asm__ volatile("syscall" :
 game="$STEAM_COMPAT_DATA_PATH/pfx/drive_c/Game"
 if [[ $2 == *.exe && $3 == /VERYSILENT ]]; then
     [[ $2 == *broken* ]] && { echo no luck; exit 3; }
+    mkdir -p "$game/Saves"; echo first >"$STEAM_COMPAT_DATA_PATH/pfx/system.reg"
     mkdir -p "$game/Bin"; echo MZ >"$game/Bin/GAME.EXE"; echo i >"$game/goggame-7.ico"
     echo '{"playTasks": [{"type": "FileTask", "path": "../../x.exe", "isPrimary": true},
         {"type": "FileTask", "path": "bin\\\\game.exe", "workingDir": "bin", "arguments": "-a \\"b c\\""}]}' >"$game/goggame-7.info"
+elif [[ $2 == *patch-none.exe ]]; then exit 0
+elif [[ $2 == *patch-bad.exe ]]; then rm "$game/Bin/GAME.EXE"
+elif [[ $2 == *patch*.exe ]]; then echo "$2" >>"$game/italian"; echo patched >"$STEAM_COMPAT_DATA_PATH/pfx/system.reg"
 else
     echo "$PWD|$*|$FEX_X87REDUCEDPRECISION|$PYTHONHOME|$ARMISTIZIO_PROGRAM"
 fi
@@ -637,6 +641,7 @@ fi
             with open(os.path.join(programs.folder(env, "old-game-2"), "log.txt"), encoding="utf-8") as f:
                 log = f.read()
             self.assertIn("/drive_c/Game/Bin|waitforexitandrun C:\\Game\\Bin\\GAME.EXE -a b c -z|0||old-game-2", log)
+            self.patch_game()
             with self.assertRaisesRegex(Error, "already installed"):  # its saves are never replaced
                 self.load(good)
             with self.assertRaisesRegex(Error, "saves"):
@@ -644,6 +649,44 @@ fi
             cli.remove(env, self.app, types.SimpleNamespace(name="old-game-2", yes=True, keep_data=False))
             self.assertFalse(os.path.exists(programs.folder(env, "old-game-2")))
             self.assertFalse(os.path.exists(programs.menu_file("old-game-2")))
+
+    def patch_game(self):
+        """Patches on the game just installed: applied, failed, undone."""
+        name, inside = "old-game-2", os.path.join(programs.base_of(self.env(), "old-game-2"), "")
+        pact = os.path.join(self.app, "pacts/programs/old-game-2.toml")
+        registry = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(inside))), "system.reg")
+
+        def content(path):
+            with open(path, encoding="utf-8") as f:
+                return f.read()
+
+        def undo():
+            return cli.patch(self.env(), self.app, types.SimpleNamespace(name=name, file=None, undo=True, yes=True))
+
+        for file, text in (("patch-none.exe", "changed nothing"), ("patch-bad.exe", "removed the program")):
+            with self.assertRaisesRegex(Error, text):
+                self.load(self.installer(file, company="Someone", inno=False))
+            self.assertTrue(os.path.isfile(inside + "Bin/GAME.EXE"))
+            self.assertNotIn("patches", self.env().programs[name])
+            self.assertFalse(os.path.exists(os.path.join(programs.folder(self.env(), name), "unpatched")))
+        with self.assertRaisesRegex(Error, "no patches"):
+            undo()
+        self.assertIn("files changed", self.load(self.installer("patch1.exe", company="Someone", inno=False)))
+        self.load(self.installer("patch2.exe", company="Someone", inno=False))
+        with self.assertRaisesRegex(Error, "removed the program"):  # back to the two before it
+            self.load(os.path.join(self.dir, "patch-bad.exe"))
+        self.assertEqual(self.env().programs[name]["patches"], ["patch1.exe", "patch2.exe"])
+        self.assertEqual((len(content(inside + "italian").splitlines()), content(registry)), (2, "patched\n"))
+        with open(inside + "Saves/new", "w", encoding="utf-8") as f:
+            f.write("progress")
+        with open(pact, "w", encoding="utf-8") as f:
+            f.write('saves = ["saves"]\n')
+        undo()
+        os.remove(pact)
+        self.assertFalse(os.path.exists(inside + "italian"))
+        self.assertEqual((content(registry), content(inside + "Saves/new")), ("first\n", "progress"))
+        self.assertNotIn("patches", self.env().programs[name])
+        self.assertFalse(os.path.exists(os.path.join(programs.folder(self.env(), name), "unpatched")))
 
     def test_screen(self):
         for shape, size in (((2400, 1920), (640, 512)), ((1920, 1080), (853, 480)), ((1600, 1200), (640, 480)), (None, (640, 480))):

@@ -350,6 +350,7 @@ Kirigami.ApplicationWindow {
                         }
                         QQC2.ToolButton {
                             icon.name: "overflow-menu"
+                            objectName: "menu-" + item.modelData.name
                             Accessible.name: "Menu"
                             onClicked: menu.popup(this, 0, height)
                             QQC2.Menu {
@@ -363,6 +364,14 @@ Kirigami.ApplicationWindow {
                                     text: root.t("Log")
                                     icon.name: "text-x-log"
                                     onTriggered: textDialog.show(item.modelData.title, root.backend.log(item.modelData.name), true)
+                                }
+                                QQC2.MenuItem {
+                                    text: root.t("Undo patches")
+                                    icon.name: "edit-undo"
+                                    visible: item.modelData.patched
+                                    height: visible ? implicitHeight : 0
+                                    enabled: !item.active && !root.backend.busy
+                                    onTriggered: root.backend.undoPatches(item.modelData.name)
                                 }
                                 QQC2.MenuItem {
                                     text: root.t("Remove")
@@ -424,7 +433,7 @@ Kirigami.ApplicationWindow {
                                     horizontalAlignment: Text.AlignHCenter
                                     wrapMode: Text.Wrap
                                     color: Kirigami.Theme.disabledTextColor
-                                    text: root.t(".deb, AppImage, archive (tar, zip), folder or GOG game (setup_....exe)")
+                                    text: root.t(".deb, AppImage, archive (tar, zip), folder, GOG game (setup_....exe) or patch for a game (.exe)")
                                 }
                                 RowLayout {
                                     Layout.alignment: Qt.AlignHCenter

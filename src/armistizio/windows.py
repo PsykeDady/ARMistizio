@@ -27,6 +27,10 @@ GAME = "Game"  # folder of the game in the disk C: of its environment
 INSTALLER = ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/DIR=C:\\" + GAME, "/LOG=C:\\setup.log")
 
 
+class NotGame(Error):
+    """A Windows program that is not the installer of a game: perhaps a patch."""
+
+
 def details(path):
     """The version fields of a Windows program: {"ProductName": ...}."""
     with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
@@ -53,7 +57,7 @@ def inspect(path):
                       "On gog.com open the game in your library and download the offline installer instead "
                       "(\"offline backup game installers\"): its name starts with setup_", name=name))
     if not found["Inno"] or not found["CompanyName"].startswith("GOG") or not title:
-        raise Error(_("{name} is a Windows program: for now only the offline installers of GOG games are supported", name=name))
+        raise NotGame(_("{name} is a Windows program: for now only the offline installers of GOG games are supported", name=name))
     return {"title": title, "version": found["ProductVersion"] or "?"}
 
 

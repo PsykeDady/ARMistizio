@@ -84,7 +84,7 @@ Priorità: **M** = prima versione, **S** = subito dopo, **F** = futuro.
 
 ## 5. Fuori dall'ambito
 
-- Programmi Windows diversi dai giochi con installer offline di GOG (questi sono sperimentali, dal 28/12/2026).
+- Programmi Windows diversi dai giochi con installer offline di GOG e dalle patch per quei giochi, per esempio le traduzioni (sperimentali, dal 28/12/2026).
 - Emulare un sistema operativo intero o una macchina virtuale.
 - Distribuire programmi di terzi o aggirarne licenze e protezioni.
 - Modificare box64, salvo correzioni da proporre agli autori.
@@ -95,7 +95,7 @@ Priorità: **M** = prima versione, **S** = subito dopo, **F** = futuro.
 - [x] Un'app Electron x86-64 si importa e si avvia (Ferdium).
 - [x] Geany (GTK) e KDiff3 (Qt) x86-64 si installano dal catalogo e si avviano.
 - [x] Un'AppImage si importa senza FUSE (ArtCraft Launcher).
-- [x] Un file ARM64, uno Windows (che non sia un installer GOG) e uno danneggiato vengono rifiutati con un messaggio comprensibile.
+- [x] Un file ARM64, uno Windows (che non sia un installer GOG o una patch per un gioco installato) e uno danneggiato vengono rifiutati con un messaggio comprensibile.
 - [x] Un crash provocato produce un log e un messaggio leggibile.
 - [x] La rimozione elimina cartella e voce di menu, e nient'altro.
 - [ ] Tutto verificato sul tablet, partendo da un'installazione pulita.

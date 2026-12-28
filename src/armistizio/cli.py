@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-from . import __version__, imports, programs, runners, windows
+from . import __version__, imports, patches, programs, runners, windows
 from .doctor import KIRIGAMI, advice, doctor, install_command, missing
 from .environment import Environment, Error
 from .i18n import _
@@ -190,8 +190,17 @@ def import_(env, app_dir, args):
 
 
 def import_game(env, app_dir, args, path):
-    """Install a Windows game from its installer."""
-    found = windows.inspect(path)
+    """Install a Windows game from its installer; or apply a patch to one already installed."""
+    try:
+        found = windows.inspect(path)
+    except windows.NotGame:
+        games = {programs.title_of(env, n): n for n in sorted(env.programs) if programs.is_windows(env, n)}
+        if not games:
+            raise
+        # Without questions nobody would say which game it is for.
+        title = next(iter(games)) if len(games) == 1 else choose(
+            _("{file} is not a game. Which game is this patch for?", file=os.path.basename(path)), list(games))
+        return patch(env, app_dir, argparse.Namespace(name=games[title], file=path, undo=False, yes=args.yes))
     title = found["title"]
     name = re.sub("-{2,}", "-", imports.identifier(args.name or title))
     origin = origin_of(path)
@@ -222,6 +231,44 @@ def import_game(env, app_dir, args, path):
         env.save()
         programs.write_menu(env, name, command_path())
     say_installed(env, app_dir, name, [])
+    return 0
+
+
+def patch(env, app_dir, args):
+    """Run a patch (a translation, a correction) on an installed game, or undo them all."""
+    name = args.name
+    if name not in env.programs:
+        raise Error(_("{name} is not installed", name=name))
+    title = programs.title_of(env, name)
+    if not programs.is_windows(env, name):
+        raise Error(_("{name} is not a Windows game", name=title))
+    if not args.undo and not args.file:
+        raise Error(_("say which file is the patch, or --undo"))
+    with env.lock(), imports.staging(env.data) as (_files, work):
+        if name in programs.processes(env):
+            raise Error(_("{name} is running: close it first", name=title))
+        program, pact = env.programs[name], programs.pact_of(env, app_dir, name)
+        if args.undo:
+            if not program.get("patches"):
+                raise Error(_("{name} has no patches", name=title))
+            print(_("{name} goes back to how it was before: {patches}", name=title, patches=", ".join(program["patches"])))
+            print(_("The saves are kept.") if pact["saves"] else
+                  _("ARMistizio does not know where this game keeps its saves: those made after the patch may be lost. Copy them first from {folder}",
+                    folder=programs.base_of(env, name)))
+            confirm(_("Undo the patches of {name}?", name=title), args.yes)
+            patches.undo(env, name, pact, work)
+            print(_("{name} is without patches again.", name=title))
+            return 0
+        path = os.path.abspath(args.file)
+        if imports.inspect(path) != "windows":
+            raise Error(_("{file} is not a Windows program", file=os.path.basename(path)))
+        need_space(env, tree_size(programs.base_of(env, name)) * 2)
+        print(_("{file} is about to change {name}. It is a program of others: it runs with your permissions, without isolation.",
+                file=os.path.basename(path), name=title))
+        print(_("The game is copied first: the patch can be undone."))
+        confirm(_("Apply the patch to {name}?", name=title), args.yes)
+        changed = patches.apply(env, name, path, pact, work)
+        print(_("Patch applied to {name}: {count} files changed.", name=title, count=changed))
     return 0
 
 
@@ -429,6 +476,10 @@ def main(app_dir, argv=None):
     sub.add_argument("file", metavar="FILE")
     sub.add_argument("--name", help=_("name to give to the program"))
     sub.add_argument("--executable", metavar="PATH", help=_("the file to start, when it is not found alone"))
+    sub = command("patch", _("apply a patch, such as a translation, to a Windows game, or undo it"), yes=True)
+    sub.add_argument("name")
+    sub.add_argument("file", nargs="?", metavar="FILE")
+    sub.add_argument("--undo", action="store_true", help=_("go back to the game without patches"))
     sub = command("run", _("start an installed program"))
     sub.add_argument("name")
     sub.add_argument("args", nargs=argparse.REMAINDER, help=_("files or options for the program"))
@@ -472,7 +523,7 @@ def main(app_dir, argv=None):
             return search(env, args)
         if args.command == "list":
             return show(env, args)
-        return {"install": install, "import": import_, "open": open_, "update": update, "remove": remove, "pact": pact, "runner": runner, "stop": stop}[args.command](env, app_dir, args)
+        return {"install": install, "import": import_, "open": open_, "update": update, "remove": remove, "patch": patch, "pact": pact, "runner": runner, "stop": stop}[args.command](env, app_dir, args)
     except Error as e:
         print(f"armistizio: {e}", file=sys.stderr)
         return 1

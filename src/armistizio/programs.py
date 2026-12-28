@@ -66,7 +66,7 @@ def load_pact(app_dir, name=None, libraries=(), files=(), binary=None, runner=No
                         or any(fnmatch.filter(files, pattern) for pattern in match.get("files", []))
                         or contains(binary, match.get("contents", []))):
                     tags[tag] = data
-    pact = {"skip_packages": [], "packages": [], "preload": [], "args": [], "env": {}, "fix": []}
+    pact = {"skip_packages": [], "saves": [], "packages": [], "preload": [], "args": [], "env": {}, "fix": []}
     base = "proton" if runner == PROTON else "default"
     for data in (read(base + ".toml"), *tags.values(), own):
         for key, value in pact.items():

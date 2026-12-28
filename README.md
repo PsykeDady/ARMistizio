@@ -43,6 +43,10 @@ dalle Impostazioni (651 MB da scaricare); senza, si usa il Proton ARM64 di Steam
 se c'è. I
 salvataggi stanno nella cartella del gioco e si perdono rimuovendolo.
 
+**Patch e traduzioni.** Trascina nella finestra anche l'`.exe` di una patch per un
+gioco già installato: ARMistizio copia prima il gioco, poi apre la patch. Dal menu
+del gioco, «Annulla patch» torna alla versione di prima.
+
 I pacchetti sono scaricati dai server di Arch Linux e la firma è sempre
 verificata. Tutto resta in `~/.local/share/armistizio`: il sistema non cambia.
 

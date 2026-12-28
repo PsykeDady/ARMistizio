@@ -159,6 +159,7 @@ class Backend(QObject):
                 "version": programs.version_of(self.env, name),
                 "icon": QUrl.fromLocalFile(icon).toString() if icon.startswith("/") else icon,
                 "imported": bool(program.get("imported")),
+                "patched": bool(program.get("patches")),
                 "tested": tested["result"] if tested else ""}
         self.running = None
         self.poll()
@@ -298,6 +299,10 @@ class Backend(QObject):
     @Slot(str)
     def remove(self, name):
         self.execute(_("Remove") + " " + name, "remove", name)
+
+    @Slot(str)
+    def undoPatches(self, name):
+        self.execute(_("Undo patches") + " " + name, "patch", "--undo", name)
 
     @Slot(str)
     def installRunner(self, title):
