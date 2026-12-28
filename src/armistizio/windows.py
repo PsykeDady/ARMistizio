@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Windows games, through the ARM64 Proton that Steam downloads.
+"""Windows games, through an ARM64 Proton (runners.py).
 
 For now only the offline installers of GOG. The installer is run, in a Windows
 environment of that game alone: unlike the rest, it is not only extracted.
@@ -15,30 +15,16 @@ import signal
 import subprocess
 import time
 
+from . import runners
 from .doctor import advice
 from .environment import Error
 from .i18n import _
 from .ui import progress
 
-STEAM = ("~/.local/share/Steam", "~/.steam/steam")
 # Of ArchDroid: they let Proton start where Android forbids what it needs.
 SHIMS = ("/usr/local/lib/archdroid/proton-shim.so", "/usr/local/lib/archdroid/steam-shim.so")
 GAME = "Game"  # folder of the game in the disk C: of its environment
 INSTALLER = ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/DIR=C:\\" + GAME, "/LOG=C:\\setup.log")
-
-
-def find_proton():
-    """Folder of the newest ARM64 Proton of Steam, or None."""
-    found = {}
-    for steam in STEAM:
-        for script in glob.glob(os.path.join(os.path.expanduser(steam), "steamapps/common/Proton*ARM64*/proton")):
-            folder = os.path.dirname(os.path.realpath(script))
-            try:
-                with open(os.path.join(folder, "version"), encoding="utf-8") as f:
-                    found[folder] = int(f.read().split()[0])  # date of the build
-            except (OSError, ValueError, IndexError):
-                found[folder] = 0
-    return max(found, key=found.get) if found else None
 
 
 def details(path):
@@ -71,11 +57,11 @@ def inspect(path):
     return {"title": title, "version": found["ProductVersion"] or "?"}
 
 
-def environment(compat, extra):
-    """Variables that start Proton without Steam, on the environment in compat."""
-    proton = find_proton()
+def environment(chosen, compat, extra):
+    """Variables that start a Proton (its identifier) without Steam, on the environment in compat."""
+    proton = runners.protons().get(chosen)
     if not proton:
-        raise Error(advice("proton"))
+        raise Error(_("the Proton of this game, {name}, is no longer there: install it again", name=chosen) + "\n" + advice("proton"))
     variables = {k: v for k, v in os.environ.items()
                  if k not in ("LD_LIBRARY_PATH", "LD_PRELOAD", "PYTHONHOME", "ARMISTIZIO_FRONTEND")}
     variables.update({
@@ -86,9 +72,9 @@ def environment(compat, extra):
     return proton, variables
 
 
-def end(compat):
+def end(chosen, compat):
     """End everything that runs in one Windows environment."""
-    proton, variables = environment(compat, {"WINEPREFIX": os.path.join(compat, "pfx")})
+    proton, variables = environment(chosen, compat, {"WINEPREFIX": os.path.join(compat, "pfx")})
     for server in glob.glob(os.path.join(proton, "files/bin*/wineserver")):
         for option in ("-k", "-w"):
             try:
@@ -108,10 +94,10 @@ def size_of(folder):
     return total
 
 
-def install(path, compat, recipe, title):
+def install(path, chosen, compat, recipe, title):
     """Run the installer; return what is needed to start the game."""
     os.makedirs(compat)
-    proton, variables = environment(compat, recipe["env"])
+    proton, variables = environment(chosen, compat, recipe["env"])
     game = os.path.join(compat, "pfx/drive_c", GAME)
     total = max(1, os.path.getsize(path) >> 20)
     text = _("Installing {name}, MB", name=title)
@@ -126,7 +112,7 @@ def install(path, compat, recipe, title):
         finally:
             if process.poll() is None:
                 process.send_signal(signal.SIGTERM)
-            end(compat)
+            end(chosen, compat)
             process.wait()
     if process.returncode or not os.path.isdir(game):
         with open(log, encoding="utf-8", errors="replace") as f:

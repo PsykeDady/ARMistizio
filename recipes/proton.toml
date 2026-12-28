@@ -5,6 +5,8 @@
 [env]
 FEX_X87REDUCEDPRECISION = "0"
 PROTON_USE_XALIA = "0"
+PROTONFIXES_DISABLE = "1"
+PROTONFIXES_DISABLE_UPSCALERS = "1"
 
 [[fix]]
 symptom = "installers stop with \"path not found\", letters in texts are wrong"
@@ -15,3 +17,8 @@ solution = "FEX_X87REDUCEDPRECISION=0: full precision, slower in some games"
 symptom = "slower start"
 cause = "Proton starts xalia, which lets a gamepad use the windows of launchers"
 solution = "PROTON_USE_XALIA=0"
+
+[[fix]]
+symptom = "GE-Proton stops at once: Permission denied, /proc/sys/fs/file-max"
+cause = "its protonfixes read a file that Android forbids; without Steam they do not know the game anyway"
+solution = "PROTONFIXES_DISABLE=1 (GE-Proton only; the Proton of Valve ignores it)"

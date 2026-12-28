@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-from . import __version__, imports, programs, windows
+from . import __version__, imports, programs, runners, windows
 from .doctor import KIRIGAMI, advice, doctor, install_command, missing
 from .environment import Environment, Error
 from .i18n import _
@@ -195,8 +195,9 @@ def import_game(env, app_dir, args, path):
     title = found["title"]
     name = re.sub("-{2,}", "-", imports.identifier(args.name or title))
     origin = origin_of(path)
-    if not windows.find_proton():
-        raise Error(advice("proton"))
+    if not runners.protons():
+        print(_("To run Windows games GE-Proton is needed."))
+        runner_install(env, args.yes)
     with env.lock(), imports.staging(env.data) as (_files, work):
         if name in env.programs or os.path.lexists(programs.folder(env, name)):
             # Its saves are among its files: never replace them.
@@ -210,8 +211,9 @@ def import_game(env, app_dir, args, path):
         print(_("Preparing Windows for {name} ...", name=title), flush=True)
         compat = os.path.join(work, "proton")
         recipe = programs.load_recipe(app_dir, name, runner=programs.PROTON)
-        entry = windows.install(path, compat, recipe, title)
-        entry.update(imported=True, runner=programs.PROTON, title=title, version=found["version"], origin=origin,
+        chosen = next(iter(runners.protons()))
+        entry = windows.install(path, chosen, compat, recipe, title)
+        entry.update(proton=chosen, imported=True, runner=programs.PROTON, title=title, version=found["version"], origin=origin,
                      source=os.path.basename(path), desktop=None, files=[], packages=[], libraries=[], folders=[])
         os.makedirs(programs.folder(env, name))
         os.replace(compat, os.path.join(programs.folder(env, name), "proton"))
@@ -219,6 +221,45 @@ def import_game(env, app_dir, args, path):
         env.save()
         programs.write_menu(env, name, command_path())
     say_installed(env, app_dir, name, [])
+    return 0
+
+
+def runner_install(env, yes):
+    ge = runners.GE
+    with env.lock():
+        if ge["folder"] in runners.own():
+            print(_("{name} is already installed.", name=ge["name"]))
+            return
+        need_space(env, ge["size"] + ge["unpacked"])
+        print(_("{name}: {size} to download from the page of its author on GitHub, {unpacked} on disk.",
+                name=ge["name"], size=human(ge["size"]), unpacked=human(ge["unpacked"])))
+        confirm(_("Install {name}?", name=ge["name"]), yes)
+        runners.install()
+    print(_("{name} is installed.", name=ge["name"]))
+
+
+def runner(env, _app_dir, args):
+    """List, install or remove what runs Windows games."""
+    if args.action == "install":
+        runner_install(env, args.yes)
+    elif args.action == "remove":
+        with env.lock():
+            found = runners.own()
+            name = args.name or next(iter(found), "")
+            if name not in found:
+                raise Error(_("{name} is not installed", name=name or "GE-Proton"))
+            if used := runners.users(env, name):
+                raise Error(_("{name} is needed by these games, remove them first: {games}", name=name,
+                              games=", ".join(programs.title_of(env, n) for n in used)))
+            print(_("Will be removed:") + f"\n  {found[name]}: {human(tree_size(found[name]))}")
+            confirm(_("Remove {name}?", name=name), args.yes)
+            shutil.rmtree(found[name])
+        print(_("{name} is removed.", name=name))
+    else:
+        for name, path in runners.protons().items():
+            print(f"{name}: {path}")
+        if not runners.protons():
+            print(advice("proton"))
     return 0
 
 
@@ -401,6 +442,9 @@ def main(app_dir, argv=None):
     sub = command("remove", _("remove a program, its data and the libraries only it uses"), yes=True)
     sub.add_argument("name")
     sub.add_argument("--keep-data", action="store_true", help=_("keep the settings and data of the program"))
+    sub = command("runner", _("list, install or remove what runs Windows games (GE-Proton)"), yes=True)
+    sub.add_argument("action", nargs="?", choices=("list", "install", "remove"), default="list")
+    sub.add_argument("name", nargs="?")
     command("recipe", _("show the corrections applied to an installed program")).add_argument("name")
     command("doctor", _("check what ARMistizio needs on this system (read-only)"))
     args = parser.parse_args(argv)
@@ -427,7 +471,7 @@ def main(app_dir, argv=None):
             return search(env, args)
         if args.command == "list":
             return show(env, args)
-        return {"install": install, "import": import_, "open": open_, "update": update, "remove": remove, "recipe": recipe, "stop": stop}[args.command](env, app_dir, args)
+        return {"install": install, "import": import_, "open": open_, "update": update, "remove": remove, "recipe": recipe, "runner": runner, "stop": stop}[args.command](env, app_dir, args)
     except Error as e:
         print(f"armistizio: {e}", file=sys.stderr)
         return 1

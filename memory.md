@@ -1,6 +1,6 @@
 # memory.md — ARMistizio (AI operational memory)
 
-State 2026-12-28 (0.6.1, installed on the tablet): installer, CLI (`gui search install import open run stop list update remove recipe doctor`), import of folder/archive/.deb/AppImage and window work. Tested with Geany, KDiff3, Meld, Vivaldi, ArtCraft Launcher + PhotoCraft/WordCraft, Ferdium (Electron). Missing: delivery through ArchDroid. Formerly named GUIBox64. Scope and acceptance: `requirements.md`. Rules: `AGENTS.md`.
+State 2026-12-28 (0.7.0 in development; 0.6.1 + GOG games installed on the tablet): installer, CLI (`gui search install import open run stop list update remove recipe doctor`), import of folder/archive/.deb/AppImage and window work. Tested with Geany, KDiff3, Meld, Vivaldi, ArtCraft Launcher + PhotoCraft/WordCraft, Ferdium (Electron). Missing: delivery through ArchDroid. Formerly named GUIBox64. Scope and acceptance: `requirements.md`. Rules: `AGENTS.md`.
 Tags: [V] verified on the tablet, [P] proposal, [U] unverified.
 
 ## Goal
@@ -129,6 +129,9 @@ Tested on the tablet, 30 s runs. X11: window with `prova.c` open at ~6 s, no cra
 Stages: (1) by hand, done; (2) GOG offline installers, done: `src/armistizio/windows.py` (detection, install, start), `cli.import_game`, `runner = "proton"` in the state entry, `recipes/proton.toml` instead of default+tags, `desktop` key in program recipes; (3) TODO Lutris: hand `umu-run` to our runner. Then: other installers, plain `.exe`, several setup files (`-1.bin`) and DLCs untested.
 - Prefix `programs/NAME/proton/pfx`, game in `drive_c/Game` WITH ITS SAVES: so no reinstall over it and no `--keep-data`. Needs Steam's "Proton * (ARM64)"; ArchDroid shims used if present. Detection: Inno marker + version fields (CompanyName GOG*); GOG Galaxy stub refused with instructions.
 - Verified in a scratch library with Xwayland: import of M&M VI 71 s, start, stop, restart. Not tried: Plasma session, window upscaling.
+- Runners [0.7.0]: `src/armistizio/runners.py`, `armistizio runner list|install|remove`, Settings page (`settingsPage` in `gui.qml`). GE-Proton pinned (URL, size, SHA-512 in `runners.GE`), unpacked in `<data>/runners/`; preferred for new games, else Steam's; none: the import offers it. Each game keeps its own (`proton` in its entry; absent = "steam"); in use = not removable.
+- GE-Proton11-20 aarch64 verified with M&M VI (download, install, start, stop; ArchDroid shims work with it too). Needs `PROTONFIXES_DISABLE=1`: its check reads `/proc/sys/fs/file-max`, forbidden by Android. Moving a game to another Proton: not offered.
+- 0.7.0 still to do: x86 `PYTHONHOME` reaching native python3 scripts (`fixes/execfix.c`), bigger game window.
 - Proton exits with 256-N when ended by signal N.
 - Proton starts without Steam: `LD_PRELOAD` = ArchDroid's `proton-shim.so:steam-shim.so`, `STEAM_COMPAT_DATA_PATH`, `STEAM_COMPAT_CLIENT_INSTALL_PATH`, `SteamAppId=0`. New prefix 24 s. Working example: `~/Games/mm6/gioca.sh` (operator's folder).
 - `FEX_X87REDUCEDPRECISION=0` REQUIRED for Inno Setup/Delphi: Proton's default rounds text copied through x87 ("C:\\inst\\setup.exe" → "D:\\inst\\setup0exe", "path not found").

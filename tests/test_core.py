@@ -24,7 +24,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(REPO, "src"))
 
-from armistizio import cli, doctor, elf, i18n, imports, programs, windows  # noqa: E402
+from armistizio import cli, doctor, elf, i18n, imports, programs, runners, windows  # noqa: E402
 from armistizio.environment import Environment, Error  # noqa: E402
 
 CLANG = ["clang", "--target=x86_64-linux-gnu", "-O1", "-ffreestanding", "-fno-stack-protector",
@@ -589,9 +589,7 @@ fi
 """)
         os.chmod(proton + "/proton", 0o755)
         good = self.installer("setup_old.exe")
-        with mock.patch.object(windows, "STEAM", ()), self.assertRaisesRegex(Error, "Proton comes from Steam"):
-            self.load(good)
-        with mock.patch.object(windows, "STEAM", (self.dir + "/Steam",)), mock.patch.object(windows, "SHIMS", ("/absent",)), \
+        with mock.patch.object(runners, "STEAM", (self.dir + "/Steam",)), mock.patch.object(windows, "SHIMS", ("/absent",)), \
                 mock.patch.dict(os.environ, {"PYTHONHOME": "/x"}):
             for path, text in ((self.installer("galaxy.exe", "GOG Galaxy - Game Installer.exe", inno=False), "offline installer"),
                                (self.installer("other.exe", company="Someone"), "only the offline installers"),
@@ -602,6 +600,7 @@ fi
             self.load(good)
             env = self.env()
             game = env.programs["old-game-2"]
+            self.assertEqual(game["proton"], "steam")
             self.assertEqual((game["title"], game["version"], game["executable"], game["directory"], game["arguments"]),
                              ("Old - Game 2", "1.5", "Bin/GAME.EXE", "Bin", ["-a", "b c"]))
             with open(programs.menu_file("old-game-2"), encoding="utf-8") as f:
@@ -619,6 +618,47 @@ fi
             cli.remove(env, self.app, types.SimpleNamespace(name="old-game-2", yes=True, keep_data=False))
             self.assertFalse(os.path.exists(programs.folder(env, "old-game-2")))
             self.assertFalse(os.path.exists(programs.menu_file("old-game-2")))
+
+    def test_runner(self):
+        import hashlib
+        archive = os.path.join(self.dir, "ge.tar.gz")
+        script = "#!/bin/bash\n[[ $3 == /VERYSILENT ]] && mkdir -p \"$STEAM_COMPAT_DATA_PATH/pfx/drive_c/Game\"\nexit 9\n"
+        with tarfile.open(archive, "w:gz") as tar:
+            item = tarfile.TarInfo("GE-Test/proton")
+            item.size, item.mode = len(script), 0o755
+            tar.addfile(item, io.BytesIO(script.encode()))
+        with open(archive, "rb") as f:
+            data = f.read()
+        ge = {"name": "GE-Test", "folder": "GE-Test", "url": "file://" + archive, "size": len(data), "unpacked": 1,
+              "sha512": hashlib.sha512(data).hexdigest()}
+
+        def runner(action, name=None):
+            return cli.runner(self.env(), self.app, types.SimpleNamespace(action=action, name=name, yes=True))
+
+        with mock.patch.object(runners, "STEAM", ()):
+            with mock.patch.object(runners, "GE", {**ge, "sha512": "0"}), self.assertRaisesRegex(Error, "checksum"):
+                runner("install")
+            self.assertEqual((os.listdir(runners.folder()), runners.protons()), ([], {}))
+            with mock.patch.object(runners, "GE", ge):
+                # The first game brings the runner with it, also when the game then fails.
+                with self.assertRaisesRegex(Error, "status 9"):
+                    self.load(self.installer("setup_old.exe"))
+                self.assertEqual(list(runners.protons()), ["GE-Test"])
+                self.assertEqual(os.listdir(runners.folder()), ["GE-Test"])
+                runner("install")
+                env = self.env()
+                env.programs["g"] = {"runner": "proton", "proton": "GE-Test", "title": "A Game"}
+                env.save()
+                with self.assertRaisesRegex(Error, "A Game"):
+                    runner("remove")
+                del env.programs["g"]
+                env.save()
+                with self.assertRaisesRegex(Error, "not installed"):
+                    runner("remove", "../x86")
+                runner("remove")
+                self.assertEqual(os.listdir(runners.folder()), [])
+            with self.assertRaisesRegex(Error, "install it again"):
+                windows.environment("GE-Test", self.dir, {})
 
     def test_import_hostile(self):
         outside = os.path.join(self.dir, "outside")

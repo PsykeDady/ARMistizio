@@ -43,8 +43,8 @@ def present(name):
     if name == "PySide6":
         return importlib.util.find_spec(name) is not None
     if name == "proton":
-        from .windows import find_proton  # it needs this module
-        return find_proton() is not None
+        from .runners import protons
+        return bool(protons())
     return shutil.which(name) is not None
 
 
@@ -75,8 +75,7 @@ def box64_advice():
 
 
 def proton_advice():
-    return _("Proton comes from Steam: open Steam, sign in, look for \"Proton\" among the tools of the library "
-             "and install the newest version for ARM64. Steam does not have to stay open.")
+    return _("Install GE-Proton from the Settings of ARMistizio, or with: armistizio runner install")
 
 
 def summary(names):

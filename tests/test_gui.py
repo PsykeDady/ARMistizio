@@ -66,6 +66,16 @@ try:
     if word == "run":
         print("prova è andato in crash (SIGSEGV)", file=sys.stderr)
         sys.exit(139)
+    if word == "runner":
+        path = os.path.join({top!r}, "armistizio/runners", "GE-Proton11-20-aarch64")
+        if rest[0] == "install":
+            os.makedirs(path)
+            open(path + "/proton", "w").close()
+            print("runner pronto")
+        else:
+            confirm("Rimuovere il runner?")
+            os.remove(path + "/proton")
+            os.rmdir(path)
     if word == "update":
         time.sleep(60)
 except Error as e:
@@ -242,6 +252,30 @@ def main():
     click("Installa un programma")
     wait(lambda: shown("perfetto"), "results")
     picture("7-search")
+
+    click("Impostazioni")
+    wait(lambda: shown("GE-Proton11-20") and shown("box64"), "runners")
+    picture("9-settings")
+    install = next(i for i in shown("Installa") if i.property("text") == "Installa")  # not the tab
+    point = install.mapToScene(QPointF(install.width() / 2, install.height() / 2))
+    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, QPoint(int(point.x()), int(point.y())))
+    wait(lambda: shown("runner pronto"), "runner installed")
+    click("Chiudi")
+    wait(lambda: shown("Nessun gioco lo usa"), "runner in the list")
+    wait(lambda: not shown("runner pronto"), "message closed")
+    picture("10-runner")
+    click("Rimuovi")
+    wait(lambda: shown("Rimuovere il runner"), "confirmation")
+    click("Sì")
+    wait(lambda: not backend.busy and shown("da scaricare"), "runner removed")
+    QTest.qWait(400)
+    click("Chiudi")
+    outside.programs["gioco"] = {"imported": True, "runner": "proton", "proton": "GE-Proton11-20-aarch64", "title": "Gioco", "version": "1", "executable": "a"}
+    outside.save()
+    wait(lambda: shown("Usato da: Gioco"), "runner in use")
+    del outside.programs["gioco"]
+    outside.save()
+    wait(lambda: not shown("Usato da: Gioco"), "game removed")
 
     backend.update()
     wait(lambda: backend.busy, "operation")

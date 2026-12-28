@@ -3,7 +3,7 @@
 Esegue programmi **Linux x86-64** su computer e tablet **ARM64**, tramite un
 *runner*: per ora [box64](https://github.com/ptitSeb/box64).
 
-**Stato: in sviluppo (0.6.1).** Ci sono la finestra e il comando da terminale;
+**Stato: in sviluppo (0.7.0).** Ci sono la finestra e il comando da terminale;
 per ciò che manca vedi [requirements.md](requirements.md). Programmi provati
 finora: Geany, KDiff3, Meld, Vivaldi, ArtCraft Launcher (con PhotoCraft e
 WordCraft) e Ferdium (Electron).
@@ -37,8 +37,10 @@ armistizio doctor           # controlla se il sistema è pronto
 
 **Giochi Windows di GOG (sperimentale).** Trascina nella finestra l'installer
 offline scaricato da gog.com (`setup_....exe`, non quello di GOG Galaxy): il gioco
-viene installato in un ambiente Windows tutto suo e compare nel menu. Serve
-"Proton (ARM64)", installato da Steam; Steam poi può restare chiuso. I
+viene installato in un ambiente Windows tutto suo e compare nel menu. Lo esegue
+[GE-Proton](https://github.com/GloriousEggroll/proton-ge-custom), che si installa
+dalle Impostazioni (651 MB da scaricare); senza, si usa il Proton ARM64 di Steam,
+se c'è. I
 salvataggi stanno nella cartella del gioco e si perdono rimuovendolo.
 
 I pacchetti sono scaricati dai server di Arch Linux e la firma è sempre

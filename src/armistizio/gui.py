@@ -7,6 +7,7 @@ process: the window only shows its messages and answers its questions (ui.py).
 
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -19,7 +20,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication
 
-from . import doctor, programs
+from . import doctor, programs, runners
 from .environment import Environment, Error
 from .i18n import _
 from .ui import MARK
@@ -33,6 +34,7 @@ class Backend(QObject):
     changed = Signal()
     workChanged = Signal()
     resultsChanged = Signal()
+    runnersChanged = Signal()
     confirmRequested = Signal(str, str)         # question, details
     choiceRequested = Signal(str, list)         # question, options
     finished = Signal(bool, str)                # success, text
@@ -58,6 +60,29 @@ class Backend(QObject):
 
     # --- what the window shows ---------------------------------------------
 
+    def read_runners(self):
+        """The runners for the Settings page."""
+        box64 = shutil.which(programs.RUNNER)
+        found = [{"id": "box64", "title": "box64", "installed": bool(box64), "action": "",
+                  "text": _("Runs Linux programs for PC.") + " " + (_("Installed in the system.") if box64 else doctor.box64_advice())}]
+        ge, here = runners.GE, runners.own()
+        for name in {ge["folder"]: None, **here}:
+            used = [programs.title_of(self.env, n) for n in runners.users(self.env, name)]
+            text = _("Runs Windows games.") + " "
+            if used:
+                text += _("Used by: {games}", games=", ".join(used))
+            elif name in here:
+                text += _("No game uses it.")
+            else:
+                text += _("{size} to download, {unpacked} on disk.", size=f"{ge['size'] >> 20} MB", unpacked=f"{ge['unpacked'] / (1 << 30):.1f} GB")
+            found.append({"id": name, "title": ge["name"] if name == ge["folder"] else name, "installed": name in here,
+                          "action": "" if used else "remove" if name in here else "install", "text": text})
+        if runners.of_steam():
+            found.append({"id": "steam", "title": "Proton (Steam)", "installed": True, "action": "",
+                          "text": _("Runs Windows games.") + " " + _("Managed by Steam; used for new games only without GE-Proton.")})
+        return found
+
+    runners = Property(list, read_runners, notify=runnersChanged)
     programs = Property(list, lambda self: self._programs, notify=changed)
     results = Property(list, lambda self: self._results, notify=resultsChanged)
     busy = Property(bool, lambda self: self.process is not None, notify=workChanged)
@@ -79,7 +104,7 @@ class Backend(QObject):
                 return found.st_mtime_ns, found.st_ino, found.st_size
             except OSError:
                 return None
-        return [stamp(self.env.state_file), *(stamp(programs.menu_file(name)) for name in self.env.programs)]
+        return [stamp(self.env.state_file), stamp(runners.folder()), *(stamp(programs.menu_file(name)) for name in self.env.programs)]
 
     @Slot()
     def reload(self):
@@ -89,6 +114,7 @@ class Backend(QObject):
             self.env = Environment(self.env.data)
             # The state as it was before reading: a later change is seen by poll.
             before = [before[0], *self.stamps()[1:]]
+            self.runnersChanged.emit()
         except Error as e:
             self.seen = before
             self.message.emit(_("Something went wrong"), str(e))
@@ -246,6 +272,14 @@ class Backend(QObject):
     @Slot(str)
     def remove(self, name):
         self.execute(_("Remove") + " " + name, "remove", name)
+
+    @Slot(str)
+    def installRunner(self, title):
+        self.execute(_("Install") + " " + title, "runner", "install")
+
+    @Slot(str)
+    def removeRunner(self, name):
+        self.execute(_("Remove") + " " + name, "runner", "remove", name)
 
     @Slot()
     def update(self):

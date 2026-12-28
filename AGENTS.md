@@ -233,7 +233,7 @@ These rules remain active throughout the entire agent session.
 
 - Read `memory.md` first, then `requirements.md` before changing scope or behaviour. Open decisions (`requirements.md` §7) belong to the operator.
 - Reply to the operator in Italian, plainly and concisely.
-- **Scope:** x86-64 Linux programs through box64; Windows games from GOG offline installers through the ARM64 Proton of Steam (experimental, operator's decision of 28/12/2026). No other Windows programs.
+- **Scope:** x86-64 Linux programs through box64; Windows games from GOG offline installers through GE-Proton or the ARM64 Proton of Steam (experimental, operator's decision of 28/12/2026). No other Windows programs.
 - **Tablet-only install (hard requirement):** everything must work from a fresh install on the tablet, without a PC, manual commands or AI. A fix applied by hand on the device is not a fix.
 - **Official sources only:** distribution repositories, or the authors' own sources/packages; pin versions and verify checksums or signatures. No third-party prebuilt archives.
 - **Never bundle third-party programs** (Vivaldi, Electron apps, ...) in this repository.

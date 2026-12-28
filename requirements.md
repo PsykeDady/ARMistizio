@@ -2,7 +2,7 @@
 
 Stato: **in sviluppo**, comando da terminale, importazione da file e finestra funzionanti; manca la distribuzione tramite ArchDroid (27/12/2026).
 
-**Runner:** programma che avvia il software x86. box64 per i programmi Linux, Proton ARM64 (di Steam) per i giochi Windows.
+**Runner:** programma che avvia il software x86. box64 per i programmi Linux, Proton ARM64 (GE-Proton, o quello di Steam) per i giochi Windows.
 
 ## 1. Idea
 

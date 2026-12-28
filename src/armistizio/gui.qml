@@ -17,12 +17,12 @@ Kirigami.ApplicationWindow {
     minimumWidth: Kirigami.Units.gridUnit * 18
     minimumHeight: Kirigami.Units.gridUnit * 18
 
-    property int section: 0  // 0: installed programs, 1: install a program
+    property int section: 0  // 0: installed programs, 1: install a program, 2: settings
     function show(section_) {
         if (section_ === section)
             return
         section = section_
-        pageStack.replace(section === 0 ? programsPage : installPage)
+        pageStack.replace([programsPage, installPage, settingsPage][section])
     }
 
     pageStack.initialPage: programsPage
@@ -200,6 +200,12 @@ Kirigami.ApplicationWindow {
                     icon.name: "list-add"
                     checked: root.section === 1
                     onTriggered: root.show(1)
+                },
+                Kirigami.Action {
+                    text: root.t("Settings")
+                    icon.name: "settings-configure"
+                    checked: root.section === 2
+                    onTriggered: root.show(2)
                 }
             ]
         }
@@ -461,6 +467,62 @@ Kirigami.ApplicationWindow {
                             icon.name: "install"
                             enabled: !result.modelData.installed && !root.backend.busy
                             onClicked: root.backend.install(result.modelData.name)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Component {
+        id: settingsPage
+        Kirigami.ScrollablePage {
+            title: root.t("Settings")
+            ListView {
+                model: root.backend.runners
+                spacing: Kirigami.Units.smallSpacing
+                header: Kirigami.Heading {
+                    level: 3
+                    padding: Kirigami.Units.largeSpacing
+                    text: root.t("What runs the programs (runners)")
+                }
+                delegate: QQC2.ItemDelegate {
+                    id: runner
+                    required property var modelData
+                    width: ListView.view.width
+                    hoverEnabled: false
+                    contentItem: RowLayout {
+                        spacing: Kirigami.Units.largeSpacing
+                        Kirigami.Icon {
+                            source: runner.modelData.installed ? "dialog-ok-apply" : "download"
+                            Layout.preferredWidth: Kirigami.Units.iconSizes.medium
+                            Layout.preferredHeight: Kirigami.Units.iconSizes.medium
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+                            Kirigami.Heading {
+                                Layout.fillWidth: true
+                                level: 4
+                                text: runner.modelData.title
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                            }
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                text: runner.modelData.text
+                                textFormat: Text.PlainText
+                                wrapMode: Text.Wrap
+                                color: Kirigami.Theme.disabledTextColor
+                            }
+                        }
+                        QQC2.Button {
+                            visible: runner.modelData.action !== ""
+                            enabled: !root.backend.busy
+                            text: runner.modelData.action === "remove" ? root.t("Remove") : root.t("Install")
+                            icon.name: runner.modelData.action === "remove" ? "edit-delete" : "install"
+                            onClicked: runner.modelData.action === "remove" ? root.backend.removeRunner(runner.modelData.id)
+                                                                            : root.backend.installRunner(runner.modelData.title)
                         }
                     }
                 }

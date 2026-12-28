@@ -16,7 +16,7 @@ import time
 import tomllib
 from datetime import datetime
 
-from . import elf, windows
+from . import elf, runners, windows
 from .doctor import advice
 from .environment import NATIVE, Error
 from .i18n import _
@@ -381,11 +381,11 @@ def processes(env):
     found = {}
     runner = shutil.which(RUNNER)
     runner = os.path.realpath(runner) if runner else None
-    proton = windows.find_proton()
+    protons = tuple(p + "/" for p in runners.protons().values())
     for pid in filter(str.isdigit, os.listdir("/proc")):
         try:
             exe = os.readlink(f"/proc/{pid}/exe")
-            if exe != runner and not (proton and exe.startswith(proton + "/")):
+            if exe != runner and not exe.startswith(protons):
                 continue
             with open(f"/proc/{pid}/environ", "rb") as f:
                 variables = f.read().split(b"\0")
@@ -453,7 +453,7 @@ def windows_command(env, name, recipe, args):
     if name in processes(env):  # Proton would wait for its end, in silence
         raise Error(_("{name} is already running", name=title_of(env, name)))
     program = env.programs[name]
-    proton, variables = windows.environment(os.path.join(folder(env, name), "proton"),
+    proton, variables = windows.environment(program.get("proton", "steam"), os.path.join(folder(env, name), "proton"),
                                             {**recipe["env"], "ARMISTIZIO_ROOT": env.root, "ARMISTIZIO_PROGRAM": name})
     return ([os.path.join(proton, "proton"), *windows.command(program, name, recipe, args)], variables,
             os.path.join(base_of(env, name), program["directory"]))
