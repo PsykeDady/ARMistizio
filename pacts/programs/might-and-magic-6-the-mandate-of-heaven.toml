@@ -1,3 +1,5 @@
+about = "Role-playing game of 1998, Windows version from GOG."
+runner = "proton"
 fullscreen = "640x480"  # its only resolution
 
 [tested]

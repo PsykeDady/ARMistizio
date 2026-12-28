@@ -1,4 +1,5 @@
-tags = ["gtk3"]  # loaded by Python, not visible in the program
+about = "Compares files and folders side by side."
+tags = ["gtk3", "python"]  # some are loaded by Python, not visible in the program
 
 [tested]
 version = "3.24.1-1"

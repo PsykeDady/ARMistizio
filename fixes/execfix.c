@@ -8,6 +8,9 @@
    The processes of WebKit that load and draw web pages are the ARM ones of the
    host when they are of the same version as the x86 library, as they must be:
    emulated, a page takes seconds for each key. Else those of the environment.
+   An ARM program, or a script that an ARM one runs, does not get PYTHONHOME and
+   GI_TYPELIB_PATH of the x86 environment: the ARM Python would load its modules
+   and stop ("zlib not available"; umu-run started by Lutris).
    Everything else is left as it is. */
 extern char *getenv(const char *);
 extern void *dlsym(void *, const char *);
@@ -105,15 +108,70 @@ static const char *instead(const char *path, char *const *args, const char **out
     return command;
 }
 
+/* What runs a file: 1 the ARM system, 0 box64 or unknown. */
+static int arm_file(const char *path, int depth) {
+    long file = call(2, (long)path, 02000000, 0);
+    if (file < 0) return 0;
+    char b[256];
+    long n = call(0, file, (long)b, sizeof b - 1);
+    call(3, file, 0, 0);
+    if (n > 20 && b[0] == 0x7f && b[1] == 'E' && b[2] == 'L' && b[3] == 'F') return (unsigned char)b[18] == 183 && !b[19];
+    if (n < 4 || b[0] != '#' || b[1] != '!' || depth) return 0;
+    b[n] = 0;
+    char *start = b + 2;
+    while (*start == ' ' || *start == '\t') start++;
+    char *end = start;
+    while (*end && *end != ' ' && *end != '\t' && *end != '\n') end++;
+    *end = 0;
+    return arm_file(start, 1);
+}
+/* The same for a command, searched in PATH when it has no slash. */
+static int arm(const char *path) {
+    for (const char *c = path; *c; c++) if (*c == '/') return arm_file(path, 0);
+    const char *folder = getenv("PATH");
+    while (folder && *folder) {
+        char b[4096];
+        int n = 0;
+        while (*folder && *folder != ':' && n < 3000) b[n++] = *folder++;
+        while (*folder && *folder != ':') folder++;
+        if (*folder) folder++;
+        b[n++] = '/';
+        for (const char *c = path; *c && n < 4095; c++) b[n++] = *c;
+        b[n] = 0;
+        if (call(21, (long)b, 1, 0) == 0) return arm_file(b, 0);
+    }
+    return 0;
+}
+/* An ARM program goes through "env", which drops the two variables. Not a copy
+   of the environment without them: box64 replaces the one of the program, when
+   it recognises its address, with an up-to-date one. */
+static const char *through_env(const char *path, char *const *args, const char **out) {
+    const char *root = getenv("ARMISTIZIO_ROOT"), *home = getenv("PYTHONHOME"), *types = getenv("GI_TYPELIB_PATH");
+    if (!path || !root || !*root || !((home && starts(home, root)) || (types && starts(types, root))) || !arm(path)) return 0;
+    for (const char *c = path; *c; c++) if (*c == '=') return 0;  /* "env" would take it for a variable */
+    int n = 0;
+    out[n++] = "/usr/bin/env";
+    if (home && starts(home, root)) { out[n++] = "-u"; out[n++] = "PYTHONHOME"; }
+    if (types && starts(types, root)) { out[n++] = "-u"; out[n++] = "GI_TYPELIB_PATH"; }
+    out[n++] = path;
+    for (int i = 1; args && args[0] && args[i]; i++) {
+        if (n == MOST - 1) return 0;
+        out[n++] = args[i];
+    }
+    out[n] = 0;
+    return out[0];
+}
+
 #define EXEC(name, parameters, extra) \
 int name parameters { \
     static int (*next) parameters; \
     if (!next) next = (int (*) parameters)dlsym(NEXT, #name); \
     char moved[4096]; \
-    const char *changed[MOST], *command; \
+    const char *changed[MOST], *kept[MOST], *command; \
     if (path && same_webkit(path)) command = native(path, args, changed); \
     else { path = helper(path, moved); command = instead(path, args, changed); } \
     if (command) { path = command; args = (char *const *)changed; } \
+    if ((command = through_env(path, args, kept))) { path = command; args = (char *const *)kept; } \
     return next extra; \
 }
 EXEC(execve, (const char *path, char *const *args, char *const *env), (path, args, env))

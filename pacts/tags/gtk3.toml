@@ -1,4 +1,5 @@
 # Programs using GTK 3. Tried with Geany.
+about = "Programs with GTK 3 windows: menus, icons and themes."
 preload = ["libgtk3fix.so"]
 
 [match]

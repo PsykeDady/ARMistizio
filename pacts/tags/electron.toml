@@ -1,5 +1,7 @@
 # Programs made with Electron. The chromium tag applies to them too: this one
 # comes after it. Tried with Ferdium.
+about = "Desktop programs made with web pages (Electron). Added to the chromium tag."
+
 [match]
 files = ["*/resources/app.asar", "*/LICENSE.electron.txt"]
 

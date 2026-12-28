@@ -24,7 +24,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(REPO, "src"))
 
-from armistizio import cli, doctor, elf, i18n, imports, programs, runners, screen, windows  # noqa: E402
+from armistizio import cli, doctor, elf, i18n, imports, pacts, programs, runners, screen, windows  # noqa: E402
 from armistizio.environment import Environment, Error  # noqa: E402
 
 CLANG = ["clang", "--target=x86_64-linux-gnu", "-O1", "-ffreestanding", "-fno-stack-protector",
@@ -296,11 +296,32 @@ class Core(unittest.TestCase):
             build = f.read()
         for name in names:
             found = programs.load_pact(REPO, name, libraries)
-            self.assertEqual(found["tags"], ["gtk3", "qt6"] + ["webkitgtk"] * (name == "lutris"))
+            self.assertLessEqual({"gtk3", "qt6"}, set(found["tags"]))
             for library in found["preload"]:
                 self.assertIn(f'"{library}"', build)
             for fix in found["fix"]:
                 self.assertEqual(set(fix), {"symptom", "cause", "solution"})
+
+    def test_catalogue(self):
+        env = self.env()
+        env.programs["vivaldi-stable"] = {"imported": True, "version": "1", "executable": "v", "desktop": None, "files": [],
+                                          "packages": [], "libraries": ["libgtk-3.so.0"], "folders": []}
+        found = {p["id"]: p for p in pacts.catalogue(env, REPO)}
+        tags = {p["name"] for p in found.values() if p["kind"] == "tag"}
+        for id_, pact in found.items():
+            with self.subTest(id_):
+                self.assertTrue(pact["about"])
+                self.assertIn("about = ", pact["toml"])
+                self.assertLessEqual(set(pact["tags"]), tags)  # none misspelt
+                self.assertIn(pact["runner"], ("box64", "proton"))
+                if pact["kind"] == "program":
+                    self.assertTrue(pact["tested"])
+        self.assertTrue(found["programs/vivaldi"]["installed"])  # also under its other name
+        self.assertFalse(found["programs/geany"]["installed"])
+        for used in ("tags/gtk3", "tags/chromium", "default"):
+            self.assertEqual(len(found[used]["used"]), 1)
+        self.assertEqual(found["proton"]["used"], [])
+        self.assertEqual(found["programs/might-and-magic-6-the-mandate-of-heaven"]["runner"], "proton")
 
     def test_missing_library(self):
         self.packages["one"] = ("1-1", self.files("one"), [])
@@ -479,14 +500,15 @@ void go(char **stack) { execv(stack[2], stack + 2); __asm__ volatile("syscall" :
         os.mkdir(self.app + "/fixes")
         sh(*build.CLANG, "-o", self.app + "/fixes/libexecfix.so", os.path.join(REPO, "fixes/execfix.c"))
         with open(self.app + "/pacts/programs/launcher.toml", "w", encoding="utf-8") as f:
-            f.write('preload = ["libexecfix.so"]\n')
+            f.write('preload = ["libexecfix.so"]\n[env]\nPYTHONHOME = "{root}/usr"\nGI_TYPELIB_PATH = "{root}/x"\n')
         with open(self.dir + "/e", "rb") as f:
             self.load(self.tar("launcher.tar.gz", {"launcher": f.read()}))
         report = self.dir + "/report"
         for name in ("command", "other"):
             with open(os.path.join(self.dir, name), "w", encoding="utf-8") as f:
                 f.write(f'#!/bin/sh\nprintf "%s\\n" "$0" "$@" "$XDG_DATA_HOME" > "{report}"\n'
-                        f'printf %s "$ARMISTIZIO_SESSION" > "{report}.session"\n')
+                        f'printf %s "$ARMISTIZIO_SESSION" > "{report}.session"\n'
+                        f'echo "$PYTHONHOME,$GI_TYPELIB_PATH,$ARMISTIZIO_PROGRAM" > "{report}.python"\n')
             os.chmod(os.path.join(self.dir, name), 0o755)
         # A helper with a fixed path, only in the x86 environment.
         helper = "/usr/lib/webkit-test/helper"
@@ -504,6 +526,8 @@ void go(char **stack) { execv(stack[2], stack + 2); __asm__ volatile("syscall" :
                 self.assertEqual(self.run_program("launcher", file, "a b")[0], 0)
                 with open(report, encoding="utf-8") as f:
                     self.assertEqual(f.read().splitlines(), expected)
+                with open(report + ".python", encoding="utf-8") as f:  # meant for the x86 Python only
+                    self.assertEqual(f.read(), ",,launcher\n")
         with open(report + ".session", encoding="utf-8") as f:
             saved = f.read()
         with mock.patch.dict(os.environ, {"ARMISTIZIO_SESSION": saved, "XDG_DATA_HOME": inside, "BOX64_NOBANNER": "1"}):

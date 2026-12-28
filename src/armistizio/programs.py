@@ -46,13 +46,13 @@ def load_pact(app_dir, name=None, libraries=(), files=(), binary=None, runner=No
         except tomllib.TOMLDecodeError as e:
             raise Error(_("the pact {file} is not valid: {reason}", file=os.path.join(*path), reason=e)) from e
 
-    own = read("programs", name + ".toml") if name else {}
+    own, file_of_own = read("programs", name + ".toml") if name else {}, name
     if name and not own and os.path.isdir(os.path.join(folder_, "programs")):
         # The same program may have another name in another package format.
         for file in sorted(os.listdir(os.path.join(folder_, "programs"))):
             data = read("programs", file) if file.endswith(".toml") else {}
             if name in data.get("names", []):
-                own = data
+                own, file_of_own = data, file[:-len(".toml")]
     files = ["/" + f for f in files]
     tags = {}
     if runner != PROTON and os.path.isdir(os.path.join(folder_, "tags")):
@@ -75,6 +75,7 @@ def load_pact(app_dir, name=None, libraries=(), files=(), binary=None, runner=No
             else:
                 value.update(data.get(key, {}))
     pact["base"] = base
+    pact["file"] = f"programs/{file_of_own}" if own else None
     pact["tags"] = list(tags)
     pact["desktop"], pact["fullscreen"] = own.get("desktop"), own.get("fullscreen")
     pact["tested"] = own.get("tested")

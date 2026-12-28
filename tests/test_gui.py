@@ -270,6 +270,23 @@ def main():
     wait(lambda: shown("perfetto"), "results")
     picture("7-search")
 
+    click("Patti")
+    wait(lambda: shown("artcraft-launcher") and shown("Programmi e giochi"), "pacts")
+    picture("11-pacts")
+    chip = next(i for i in items() if i.property("text") == "winit" and "Chip" in i.metaObject().className())
+    point = chip.mapToScene(QPointF(chip.width() / 2, chip.height() / 2))
+    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, QPoint(int(point.x()), int(point.y())))
+    wait(lambda: not shown("ferdium") and shown("photocraft"), "only the pacts with a tag")
+    picture("12-tag")
+    row = shown("photocraft")[0]
+    point = row.mapToScene(QPointF(5, row.height() / 2))
+    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, QPoint(int(point.x()), int(point.y())))
+    wait(lambda: shown("about = "), "file of a pact")
+    readable("Runner: box64", "about = ")
+    picture("13-pact")
+    click("Chiudi")
+    wait(lambda: not shown("about = "), "pact closed")
+
     click("Impostazioni")
     wait(lambda: shown("GE-Proton11-20") and shown("box64"), "runners")
     picture("9-settings")

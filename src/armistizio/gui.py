@@ -20,7 +20,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication
 
-from . import doctor, programs, runners
+from . import doctor, pacts, programs, runners
 from .environment import Environment, Error
 from .i18n import _
 from .ui import MARK
@@ -35,6 +35,7 @@ class Backend(QObject):
     workChanged = Signal()
     resultsChanged = Signal()
     runnersChanged = Signal()
+    pactsChanged = Signal()
     confirmRequested = Signal(str, str)         # question, details
     choiceRequested = Signal(str, list)         # question, options
     finished = Signal(bool, str)                # success, text
@@ -45,7 +46,7 @@ class Backend(QObject):
     def __init__(self, env, app_dir, command):
         super().__init__()
         self.env, self.app_dir, self.command = env, app_dir, command
-        self._programs, self._results = [], []
+        self._programs, self._results, self._pacts = [], [], None
         self._work = self._status = self._output = self._buffer = ""
         self._progress = -1.0
         self._kind = ""
@@ -82,6 +83,29 @@ class Backend(QObject):
                           "text": _("Runs Windows games.") + " " + _("Managed by Steam; used for new games only without GE-Proton.")})
         return found
 
+    def read_pacts(self):
+        if self._pacts is None:
+            sections = {"program": _("Programs and games"), "tag": _("Tags: shared by several programs"),
+                        "runner": _("Runners: for every program")}
+            self._pacts = [{**pact, "section": sections[pact["kind"]], "text": self.pact_text(pact)}
+                           for pact in pacts.catalogue(self.env, self.app_dir)]
+        return self._pacts
+
+    def pact_text(self, pact):
+        """What is said above the file of a pact."""
+        lines = [pact["about"], ""]
+        if pact["kind"] == "program":
+            lines.append(_("Runner:") + " " + pact["runner"])
+            if pact["tags"]:
+                lines.append(_("Tags:") + " " + ", ".join(pact["tags"]))
+            lines.append(_("Tested: {version} on {device}: {result}.", **pact["tested"]) if pact["tested"]
+                         else _("Nobody has recorded a test of this program: it may not work."))
+            lines.append(_("Installed") if pact["installed"] else _("Not installed"))
+        else:
+            lines.append(_("Used by: {games}", games=", ".join(pact["used"])) if pact["used"] else _("No installed program uses it."))
+        return "\n".join(lines).strip()
+
+    pacts = Property(list, read_pacts, notify=pactsChanged)
     runners = Property(list, read_runners, notify=runnersChanged)
     programs = Property(list, lambda self: self._programs, notify=changed)
     results = Property(list, lambda self: self._results, notify=resultsChanged)
@@ -115,6 +139,8 @@ class Backend(QObject):
             # The state as it was before reading: a later change is seen by poll.
             before = [before[0], *self.stamps()[1:]]
             self.runnersChanged.emit()
+            self._pacts = None  # read when the page is opened
+            self.pactsChanged.emit()
         except Error as e:
             self.seen = before
             self.message.emit(_("Something went wrong"), str(e))

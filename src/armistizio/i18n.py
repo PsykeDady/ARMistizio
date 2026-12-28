@@ -209,6 +209,14 @@ ITALIAN = {
     "A Windows game is about to be installed. It runs with your permissions, without isolation.": "Sta per essere installato un gioco per Windows. Gira con i tuoi permessi, senza isolamento.",
     "There is a pact for this game.": "Esiste un patto per questo gioco.",
     "There is no pact for this game: it may not work.": "Non esiste un patto per questo gioco: potrebbe non funzionare.",
+    "Programs and games": "Programmi e giochi",
+    "Tags: shared by several programs": "Tag: condivisi da più programmi",
+    "Runners: for every program": "Runner: per tutti i programmi",
+    "Runner:": "Runner:",
+    "Not installed": "Non installato",
+    "No installed program uses it.": "Nessun programma installato lo usa.",
+    "Pacts": "Patti",
+    "Search in the pacts": "Cerca nei patti",
 }
 
 

@@ -1,4 +1,6 @@
-# The winit tag is enough.
+about = "Launcher that installs and starts the ArtCraft creative apps."
+tags = ["winit"]
+
 [tested]
 version = "0.21.3"
 device = "HONOR ROD2-W09, Arch Linux ARM under PRoot, box64 0.4.4"

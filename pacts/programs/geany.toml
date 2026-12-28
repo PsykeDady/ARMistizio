@@ -1,4 +1,6 @@
-# The generic pact and the gtk3 tag are enough.
+about = "Light text editor for programmers."
+tags = ["gtk3"]
+
 [tested]
 version = "2.1-2"
 device = "HONOR ROD2-W09, Arch Linux ARM under PRoot, box64 0.4.4"

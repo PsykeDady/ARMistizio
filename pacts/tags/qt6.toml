@@ -1,4 +1,6 @@
 # Programs using Qt 6. Tried with KDiff3.
+about = "Programs with Qt 6 windows: makes them find the x86 plugins."
+
 [match]
 libraries = ["libQt6Core.so.6"]
 

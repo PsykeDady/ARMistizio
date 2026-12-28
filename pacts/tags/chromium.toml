@@ -1,4 +1,5 @@
 # Browsers based on Chromium.
+about = "Browsers and programs based on Chromium: no sandbox (Android forbids it), graphics on the GPU."
 preload = ["libchromiumfix.so"]
 # Opened while running, so not among the libraries the program declares.
 packages = ["gtk3", "libxss", "libglvnd", "wayland"]

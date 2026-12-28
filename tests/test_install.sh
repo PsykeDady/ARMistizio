@@ -133,7 +133,7 @@ mkdir -p "$data/programs"; echo mine > "$data/programs/data.txt"
 run --local; status "local install" 0
 has "options are printed first" "ARMistizio installer"
 has "PATH warning" "is not in your PATH"
-check "the command runs" test "$(in_env "$bin" --version)" = "ARMistizio 0.7.0"
+check "the command runs" test "$(in_env "$bin" --version)" = "ARMistizio 0.8.0"
 check "x86 library installed" test "$(od -An -tx1 -j18 -N2 "$app/fixes/libredirect.so" | tr -d ' ')" = 3e00
 check "bwrap fix is executable" test -x "$app/fixes/bwrap"
 in_env "$bin" doctor > /dev/null
@@ -145,11 +145,11 @@ check "every program file is recorded" test "$(find "$app" -type f | wc -l)" -eq
 run --local --no-build; status "--no-build with a fresh build" 0; has "nothing compiled" "nothing is compiled"
 echo '# changed' >> "$source_dir/src/armistizio/cli.py"
 run --local --no-build; status "a stale build is refused" 1; has "stale is explained" "not up to date"
-sed -i 's/^__version__ = .*/__version__ = "0.7.9"/' "$source_dir/src/armistizio/__init__.py"
+sed -i 's/^__version__ = .*/__version__ = "0.8.9"/' "$source_dir/src/armistizio/__init__.py"
 run_tty y --local --no-build; status "previous version on request" 0
-check "y installs the previous version" test "$(in_env "$bin" --version)" = "ARMistizio 0.7.0"
+check "y installs the previous version" test "$(in_env "$bin" --version)" = "ARMistizio 0.8.0"
 run --local --no-build; status "another version without a terminal" 0
-check "without a terminal the sources are built" test "$(in_env "$bin" --version)" = "ARMistizio 0.7.9"
+check "without a terminal the sources are built" test "$(in_env "$bin" --version)" = "ARMistizio 0.8.9"
 
 # --- update -----------------------------------------------------------------------
 mkdir -p "$app/old"; echo old > "$app/old/gone.txt"; echo keep > "$work/outside.txt"
@@ -213,7 +213,7 @@ fi
 if [[ $group == system ]]; then
 # --- system-wide -------------------------------------------------------------------------
 run --prefix="$work/pre fix"; status "writable prefix" 0
-check "installed under the prefix" test "$(in_env "$work/pre fix/bin/armistizio" --version)" = "ARMistizio 0.7.0"
+check "installed under the prefix" test "$(in_env "$work/pre fix/bin/armistizio" --version)" = "ARMistizio 0.8.0"
 run --prefix="$work/pre fix" -U; status "uninstall the prefix" 0
 check "prefix has no files left" test -z "$(find "$work/pre fix" -type f)"
 check "a writable prefix needs no sudo" test ! -e "$work/sudo-calls"

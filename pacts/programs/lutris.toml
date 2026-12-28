@@ -1,4 +1,5 @@
-tags = ["gtk3", "webkitgtk"]  # loaded by Python, not visible in the program
+about = "Game library: installs and starts games from GOG and other stores."
+tags = ["gtk3", "python", "webkitgtk"]  # some are loaded by Python, not visible in the program
 
 [env]
 LUTRIS_ALLOW_LOCAL_PYTHON_PACKAGES = "1"

@@ -1,4 +1,5 @@
 # Programs showing web pages with WebKitGTK. Tried with Lutris (GOG login page).
+about = "Programs that show web pages with WebKitGTK, as for a login."
 preload = ["libwebkitfix.so"]
 
 [match]

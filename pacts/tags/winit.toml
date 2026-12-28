@@ -1,6 +1,7 @@
 # Programs written in Rust with winit (egui, iced, Slint...). They load the
 # window libraries while running: recognised by a name inside the program.
 # Tried with ArtCraft Launcher.
+about = "Programs written in Rust with a winit window (egui, iced, Slint)."
 preload = ["libx11fix.so"]
 
 [match]

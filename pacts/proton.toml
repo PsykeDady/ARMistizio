@@ -4,6 +4,7 @@
 # desktop = "WIDTHxHEIGHT", to run
 # it in a window of that size that the game takes for the whole screen. Only
 # for games that do not work full screen: that window is never enlarged.
+about = "What every Windows game needs to run through Proton."
 
 [env]
 FEX_X87REDUCEDPRECISION = "0"

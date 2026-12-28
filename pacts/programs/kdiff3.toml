@@ -1,4 +1,6 @@
-# The generic pact and the qt6 tag are enough.
+about = "Compares and merges files and folders."
+tags = ["qt6"]
+
 [tested]
 version = "1.12.6-1"
 device = "HONOR ROD2-W09, Arch Linux ARM under PRoot, box64 0.4.4"

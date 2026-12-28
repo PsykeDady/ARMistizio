@@ -1,4 +1,6 @@
-# The winit tag is enough.
+about = "Image editor of the ArtCraft suite."
+tags = ["winit"]
+
 [tested]
 version = "0.24.6"
 device = "HONOR ROD2-W09, Arch Linux ARM under PRoot, box64 0.4.4"

@@ -3,7 +3,7 @@
 Esegue programmi **Linux x86-64** su computer e tablet **ARM64**, tramite un
 *runner*: per ora [box64](https://github.com/ptitSeb/box64).
 
-**Stato: in sviluppo (0.7.0).** Ci sono la finestra e il comando da terminale;
+**Stato: in sviluppo (0.8.0).** Ci sono la finestra e il comando da terminale;
 per ciò che manca vedi [requirements.md](requirements.md). Programmi provati
 finora: Geany, KDiff3, Meld, Vivaldi, ArtCraft Launcher (con PhotoCraft e
 WordCraft) e Ferdium (Electron).

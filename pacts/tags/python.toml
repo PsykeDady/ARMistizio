@@ -1,4 +1,6 @@
 # Programs written in Python, run by the x86 Python with its x86 modules.
+about = "Programs written in Python, run by the x86 Python with its own modules."
+
 [match]
 libraries = ["libpython3.*.so.*"]
 

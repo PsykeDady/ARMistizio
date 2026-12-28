@@ -17,12 +17,12 @@ Kirigami.ApplicationWindow {
     minimumWidth: Kirigami.Units.gridUnit * 18
     minimumHeight: Kirigami.Units.gridUnit * 18
 
-    property int section: 0  // 0: installed programs, 1: install a program, 2: settings
+    property int section: 0  // 0: installed programs, 1: install a program, 2: pacts, 3: settings
     function show(section_) {
         if (section_ === section)
             return
         section = section_
-        pageStack.replace([programsPage, installPage, settingsPage][section])
+        pageStack.replace([programsPage, installPage, pactsPage, settingsPage][section])
     }
 
     pageStack.initialPage: programsPage
@@ -233,10 +233,16 @@ Kirigami.ApplicationWindow {
                     onTriggered: root.show(1)
                 },
                 Kirigami.Action {
-                    text: root.t("Settings")
-                    icon.name: "settings-configure"
+                    text: root.t("Pacts")
+                    icon.name: "document-sign"
                     checked: root.section === 2
                     onTriggered: root.show(2)
+                },
+                Kirigami.Action {
+                    text: root.t("Settings")
+                    icon.name: "settings-configure"
+                    checked: root.section === 3
+                    onTriggered: root.show(3)
                 }
             ]
         }
@@ -498,6 +504,110 @@ Kirigami.ApplicationWindow {
                             icon.name: "install"
                             enabled: !result.modelData.installed && !root.backend.busy
                             onClicked: root.backend.install(result.modelData.name)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Component {
+        id: pactsPage
+        Kirigami.ScrollablePage {
+            id: pactsView
+            title: root.t("Pacts")
+            property string tag  // only the pacts with it; empty: all
+            property string words
+            readonly property var all: Array.from(root.backend.pacts)
+            readonly property var tags: Array.from(new Set(all.reduce((found, p) => found.concat([p.runner], Array.from(p.tags)), []))).filter(t => t).sort()
+            header: QQC2.ToolBar {
+                contentItem: ColumnLayout {
+                    spacing: Kirigami.Units.smallSpacing
+                    Kirigami.SearchField {
+                        Layout.fillWidth: true
+                        placeholderText: root.t("Search in the pacts")
+                        onTextChanged: pactsView.words = text.toLowerCase()
+                    }
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: Kirigami.Units.smallSpacing
+                        Repeater {
+                            model: pactsView.tags
+                            Kirigami.Chip {
+                                required property string modelData
+                                text: modelData
+                                closable: false
+                                checkable: true
+                                checked: pactsView.tag === modelData
+                                onClicked: pactsView.tag = pactsView.tag === modelData ? "" : modelData
+                            }
+                        }
+                    }
+                }
+            }
+            ListView {
+                id: pactList
+                model: pactsView.all.filter(p => (pactsView.tag === "" || p.runner === pactsView.tag || Array.from(p.tags).includes(pactsView.tag))
+                    && (p.name + " " + p.about + " " + Array.from(p.tags).join(" ") + " " + p.toml).toLowerCase().includes(pactsView.words))
+                Kirigami.PlaceholderMessage {
+                    anchors.centerIn: parent
+                    width: parent.width - Kirigami.Units.gridUnit * 4
+                    visible: pactList.count === 0
+                    text: root.t("Nothing found.")
+                }
+                delegate: Column {
+                    id: pact
+                    required property var modelData
+                    required property int index
+                    width: ListView.view.width
+                    // The sections of ListView do not work with a list of objects.
+                    Kirigami.ListSectionHeader {
+                        width: parent.width
+                        visible: pact.index === 0 || pactList.model[pact.index - 1].section !== pact.modelData.section
+                        text: pact.modelData.section
+                    }
+                    QQC2.ItemDelegate {
+                        width: parent.width
+                        Accessible.name: pact.modelData.name
+                        onClicked: {
+                            textDialog.show(pact.modelData.name, pact.modelData.text, false)
+                            textDialog.log = pact.modelData.toml
+                        }
+                        contentItem: GridLayout {
+                            columns: pact.width > Kirigami.Units.gridUnit * 32 ? 2 : 1
+                            columnSpacing: Kirigami.Units.largeSpacing
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 0
+                                Kirigami.Heading {
+                                    Layout.fillWidth: true
+                                    level: 4
+                                    text: pact.modelData.name + (pact.modelData.installed ? "  ·  " + root.t("Installed") : "")
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                }
+                                QQC2.Label {
+                                    Layout.fillWidth: true
+                                    text: pact.modelData.about
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.Wrap
+                                    color: Kirigami.Theme.disabledTextColor
+                                }
+                            }
+                            Row {
+                                spacing: Kirigami.Units.smallSpacing
+                                visible: pact.modelData.kind === "program"
+                                Repeater {
+                                    model: [pact.modelData.runner].concat(Array.from(pact.modelData.tags))
+                                    Kirigami.Chip {
+                                        required property string modelData
+                                        text: modelData
+                                        closable: false
+                                        checkable: false
+                                        onClicked: pactsView.tag = modelData
+                                    }
+                                }
+                            }
                         }
                     }
                 }

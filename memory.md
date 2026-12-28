@@ -1,6 +1,6 @@
 # memory.md — ARMistizio (AI operational memory)
 
-State 2026-12-28 (0.7.0 in development; 0.6.1 + GOG games installed on the tablet): installer, CLI (`gui search install import open run stop list update remove pact doctor`), import of folder/archive/.deb/AppImage and window work. Tested with Geany, KDiff3, Meld, Vivaldi, ArtCraft Launcher + PhotoCraft/WordCraft, Ferdium (Electron). Missing: delivery through ArchDroid. Formerly named GUIBox64. Scope and acceptance: `requirements.md`. Rules: `AGENTS.md`.
+State 2026-12-28 (0.8.0 in development; 0.6.1 + GOG games installed on the tablet): installer, CLI (`gui search install import open run stop list update remove pact doctor`), import of folder/archive/.deb/AppImage and window work. Tested with Geany, KDiff3, Meld, Vivaldi, ArtCraft Launcher + PhotoCraft/WordCraft, Ferdium (Electron). Missing: delivery through ArchDroid. Formerly named GUIBox64. Scope and acceptance: `requirements.md`. Rules: `AGENTS.md`.
 Tags: [V] verified on the tablet, [P] proposal, [U] unverified.
 
 ## Goal
@@ -131,7 +131,8 @@ Stages: (1) by hand, done; (2) GOG offline installers, done: `src/armistizio/win
 - Verified in a scratch library with Xwayland: import of M&M VI 71 s, start, stop, restart. 
 - Runners [0.7.0]: `src/armistizio/runners.py`, `armistizio runner list|install|remove`, Settings page (`settingsPage` in `gui.qml`). GE-Proton pinned (URL, size, SHA-512 in `runners.GE`), unpacked in `<data>/runners/`; preferred for new games, else Steam's; none: the import offers it. Each game keeps its own (`proton` in its entry; absent = "steam"); in use = not removable.
 - GE-Proton11-20 aarch64 verified with M&M VI (download, install, start, stop; ArchDroid shims work with it too). Needs `PROTONFIXES_DISABLE=1`: its check reads `/proc/sys/fs/file-max`, forbidden by Android. Moving a game to another Proton: not offered.
-- 0.7.0 still to do: x86 `PYTHONHOME` reaching native python3 scripts (`fixes/execfix.c`).
+- Pacts page [0.8.0]: `src/armistizio/pacts.py` (`catalogue`) → `pactsPage` in `gui.qml`, read-only (operator: editing later; texts stay in English). Every pact needs `about`; program pacts also `tags` (all of them, also those recognised by themselves: they are shown before installing) and `runner = "proton"` for Windows games; checked by `test_catalogue`. QML here has no `flatMap`, nor ListView sections on lists of objects.
+- x86 `PYTHONHOME`/`GI_TYPELIB_PATH` no longer reach ARM programs [0.8.0]: `through_env` in `fixes/execfix.c` starts them with `env -u` (ARM ELF, or script with an ARM interpreter). Do NOT pass a filtered copy of the environment: box64 updates it only when it recognises its address (variables set by the program were lost); `environ` is not usable in the preloaded libraries.
 - Proton exits with 256-N when ended by signal N.
 - Proton starts without Steam: `LD_PRELOAD` = ArchDroid's `proton-shim.so:steam-shim.so`, `STEAM_COMPAT_DATA_PATH`, `STEAM_COMPAT_CLIENT_INSTALL_PATH`, `SteamAppId=0`. New prefix 24 s. Working example: `~/Games/mm6/gioca.sh` (operator's folder).
 - `FEX_X87REDUCEDPRECISION=0` REQUIRED for Inno Setup/Delphi: Proton's default rounds text copied through x87 ("C:\\inst\\setup.exe" → "D:\\inst\\setup0exe", "path not found").
@@ -141,7 +142,7 @@ Stages: (1) by hand, done; (2) GOG offline installers, done: `src/armistizio/win
 - Testing under KWin without the session: `dbus-run-session kwin_wayland --virtual --width --height --scale 2 --xwayland --exit-with-session SCRIPT`; screenshots through KWin crash it (read the window with XGetImage); XTest keys need `[Xwayland] XwaylandEisNoPrompt=true` in kwinrc, the pointer does not move.
 - Operator played M&M VI (GE-Proton): sound, saves, keys work; the I key does not: to look at later (game in English? DirectInput layout?).
 - `waitforexitandrun` waits for the prefix's old wineserver: end it with `wineserver -k` (own WINEPREFIX only).
-- Lutris' own way fails: umu-run gets the native python3 with our x86 `PYTHONHOME` ("zlib not available") [to fix for all scripts run by native interpreters]; then it wants a container (no namespaces).
+- Lutris' own way fails: umu-run got the native python3 with our x86 `PYTHONHOME` (fixed in 0.8.0); then it wants a container (no namespaces).
 
 ## Next steps
 State at the end of 2026-12-28: 0.6.1 installed; the operator confirmed the list reloads by itself; all three suites pass. Work since 6498d6c (0.6.0 + 0.6.1) not committed when this was written: check `git status`. The operator is about to restart the tablet and install a new ArchDroid; box64 was still the official 0.4.4. `./install.sh` closes running ARMistizio programs: the operator runs it. They can delete `~/.config/armistizio-backup-scala`.
