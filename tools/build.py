@@ -20,7 +20,7 @@ CLANG = ["clang", "--target=x86_64-linux-gnu", "-shared", "-fPIC", "-O2", "-Wall
 LIBRARIES = {"libbox64fix.so": "box64fix.c", "libredirect.so": "redirect.c",
              "libgtk3fix.so": "gtk3fix.c", "libchromiumfix.so": "chromiumfix.c",
              "libx11fix.so": "x11fix.c", "libexecfix.so": "execfix.c",
-             "libwebkitfix.so": "webkitfix.c"}
+             "libwebkitfix.so": "webkitfix.c", "libfullscreenfix.so": "fullscreenfix.c"}
 
 
 def inputs():

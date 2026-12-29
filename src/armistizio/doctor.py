@@ -17,7 +17,7 @@ KEYRING = "/usr/share/pacman/keyrings/archlinux.gpg"
 WEBKIT = "/usr/lib/libwebkit2gtk-4.1.so.0"
 KIRIGAMI = "/usr/lib/qt6/qml/org/kde/kirigami/qmldir"
 FIXES = ("libbox64fix.so", "libredirect.so", "libgtk3fix.so", "libchromiumfix.so", "libx11fix.so",
-         "libexecfix.so", "libwebkitfix.so", "bwrap", "zenity")
+         "libexecfix.so", "libwebkitfix.so", "libfullscreenfix.so", "bwrap", "zenity")
 # name: (what it is for, Arch package or None when not in the repositories,
 # whether nothing works without it)
 NEEDS = {

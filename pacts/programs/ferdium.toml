@@ -1,6 +1,14 @@
 about = "Messaging services together in one window."
 tags = ["chromium", "electron", "gtk3"]
 
+[env]
+TOKIO_WORKER_THREADS = "1"
+
+[[fix]]
+symptom = "it uses almost the whole processor, also with its window closed"
+cause = "the idle threads of its passkey component (webauthn-native.node, Rust) never sleep under box64"
+solution = "TOKIO_WORKER_THREADS=1: one thread instead of eight; it sleeps"
+
 [tested]
 version = "7.2.3"
 device = "HONOR ROD2-W09, Arch Linux ARM under PRoot, box64 0.4.4"

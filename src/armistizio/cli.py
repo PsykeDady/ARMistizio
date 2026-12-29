@@ -47,7 +47,7 @@ def search(env, args):
     word = args.words[0].lower()
     found.sort(key=lambda p: (p[0] == word, p[0].startswith(word), word in p[0]))
     for name, version, text in found:
-        mark = " " + _("[installed]") if name in env.programs else ""
+        mark = " " + _("[installed]") if name in env.programs or name in env.extras else ""
         print(f"{name} {version}{mark}\n    {text}")
     if not found:
         print(_("Nothing found."))
@@ -56,15 +56,15 @@ def search(env, args):
 
 def resolve(env, app_dir, names, extra=()):
     """The packages of these programs, with the extra ones of their pacts."""
-    targets = set(extra)
+    targets = {*extra, *env.extras}
     skip = set(programs.load_pact(app_dir)["skip_packages"])
     for name in names:
         program = env.programs.get(name, {})
         if program.get("imported"):
-            targets.update(program["packages"], programs.pact_of(env, app_dir, name)["packages"])
+            targets.update(program["packages"], {*programs.pact_of(env, app_dir, name)["packages"]} - {*env.excluded})
         else:
             targets.add(name)
-            targets.update(programs.load_pact(app_dir, name)["packages"])
+            targets.update({*programs.load_pact(app_dir, name)["packages"]} - {*env.excluded})
     return env.resolve(sorted(targets), skip)
 
 
@@ -92,11 +92,12 @@ def install(env, app_dir, args):
     if not re.fullmatch(r"[a-z0-9@_+][a-z0-9@._+-]*", name):
         raise Error(_('"{name}" is not a package name', name=name))
     with env.lock():
-        if name in env.programs:
+        if name in env.programs or name in env.extras:
             print(_('{name} is already installed; "armistizio update" updates it.', name=name))
             return 0
         env.refresh()
         say_native(name)
+        env.keep_list("excluded", {*env.excluded} - {name})
         before = set(env.programs)
         # All programs from the same package lists: libraries are shared and
         # never of mixed ages.
@@ -106,9 +107,22 @@ def install(env, app_dir, args):
         try:
             entry = programs.find_program(env, name, programs.load_pact(app_dir, name)["executable"])
             programs.binary_of(env, env.root, entry["executable"])
-        except Error:
-            # Not a program we can start: leave the environment as it was.
-            env.apply(resolve(env, app_dir, before))
+        except Error as e:
+            # Not a program we can start: leave the environment as it was,
+            # unless it is wanted for the programs that are there.
+            old = resolve(env, app_dir, before)
+            if isinstance(e, programs.NoProgram):
+                if name in old:
+                    print(_("{name} is in the x86 environment: the installed programs use it.", name=name))
+                    return 0
+                print(str(e))
+                with contextlib.suppress(Error):  # declined
+                    confirm(_("Keep {name} as an addition for the installed programs?", name=name), args.yes)
+                    env.keep_list("extras", {*env.extras, name})
+                    env.save()
+                    print(_("{name} is added. Programs that can use it find it at their next start.", name=name))
+                    return 0
+            env.apply(old)
             raise
         entry["libraries"], missing, _folders = programs.libraries_of(env, env.root, entry["executable"])
         env.programs[name] = entry
@@ -402,9 +416,32 @@ def update(env, app_dir, args):
     return 0
 
 
+def remove_extra(env, app_dir, name, yes):
+    """Remove a package without programs, and what only it uses."""
+    packages, users = env.state["packages"], programs.additions(env, app_dir).get(name, [])
+    for user in users:
+        if user in programs.processes(env):
+            raise Error(_("{name} is running: close it first", name=programs.title_of(env, user)))
+    env.keep_list("extras", {*env.extras} - {name})
+    if users:
+        env.keep_list("excluded", {*env.excluded, name})
+        print(_("{programs} uses it: without it something may stop working. To have it again, install it from the search.",
+                programs=", ".join(programs.title_of(env, u) for u in users)))
+    wanted = {n: p for n, p in resolve(env, app_dir, set(env.programs)).items() if n in packages}
+    for n, package in wanted.items():
+        package.version = packages[n]["version"]  # what stays is not updated here
+    print(_("Will be removed:") + " " + (", ".join(n for n in packages if n not in wanted) or _("nothing: the installed programs use it")))
+    confirm(_("Remove {name}?", name=name), yes)
+    env.apply(wanted)
+    print(_("{name} is removed.", name=name))
+    return 0
+
+
 def remove(env, app_dir, args):
     name = args.name
     with env.lock():
+        if name in env.extras or name not in env.programs and name in programs.additions(env, app_dir):
+            return remove_extra(env, app_dir, name, args.yes)
         if name not in env.programs:
             raise Error(_("{name} is not installed", name=name))
         if name in programs.processes(env):
@@ -451,6 +488,9 @@ def remove(env, app_dir, args):
         with contextlib.suppress(FileNotFoundError):
             os.remove(programs.menu_file(name))
         del env.programs[name]
+        # A program installed again comes with everything.
+        wished = {p for n in env.programs for p in programs.load_pact(app_dir, n)["additions"]}
+        env.keep_list("excluded", {*env.excluded} & wished)
         if game:
             env.save()
         else:
@@ -466,6 +506,8 @@ def remove(env, app_dir, args):
 def show(env, _args):
     for name in sorted(env.programs):
         print(f"{name} {programs.version_of(env, name)}" + (" " + _("[imported]") if env.programs[name].get("imported") else ""))
+    for name in env.extras:
+        print(f"{name} {env.state['packages'][name]['version']} " + _("[addition]"))
     if not env.programs:
         print(_('No program is installed; try "armistizio search WORD".'))
     return 0

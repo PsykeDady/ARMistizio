@@ -3,7 +3,7 @@
 Esegue programmi **Linux x86-64** su computer e tablet **ARM64**, tramite un
 *runner*: per ora [box64](https://github.com/ptitSeb/box64).
 
-**Stato: in sviluppo (0.8.0).** Ci sono la finestra e il comando da terminale;
+**Stato: in sviluppo (0.8.1).** Ci sono la finestra e il comando da terminale;
 per ciò che manca vedi [requirements.md](requirements.md). Programmi provati
 finora: Geany, KDiff3, Meld, Vivaldi, ArtCraft Launcher (con PhotoCraft e
 WordCraft) e Ferdium (Electron).
@@ -16,7 +16,10 @@ WordCraft) e Ferdium (Electron).
 
 Apri **ARMistizio** dal menu. In **Installa un programma** trascina un programma
 per PC (`.deb`, AppImage, archivio `.tar`/`.zip` o cartella), scrivi il suo
-percorso o cercalo nei repository; in **Installati** lo avvii e lo gestisci. Gli script di installazione contenuti nei file non vengono eseguiti.
+percorso o cercalo nei repository; in **Installati** lo avvii e lo gestisci. Un
+pacchetto senza programmi (una libreria, dei codec) si può tenere come aggiunta per
+gli altri: sta nella scheda **Librerie**. Gli script di installazione contenuti nei
+file non vengono eseguiti.
 
 Le stesse cose da terminale:
 

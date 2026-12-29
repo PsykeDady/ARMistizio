@@ -187,6 +187,102 @@ class Core(unittest.TestCase):
         self.assertEqual(self.env().state, {"packages": {}, "programs": {}})
         self.assertFalse(os.path.exists(self.path("usr")), "nothing left behind")
 
+    def test_additions(self):
+        self.packages["codec"] = ("1-1", {"opt/one/libcodec.so.8": self.library}, [])
+        self.publish()
+        self.do("install", name="one")
+        with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(sys, "stdin", io.StringIO("y\nn\n")), \
+                mock.patch.dict(os.environ, {"ARMISTIZIO_FRONTEND": "1"}), self.assertRaisesRegex(Error, "library"):
+            cli.install(self.env(), self.app, types.SimpleNamespace(name="codec", yes=False))
+        self.assertFalse(os.path.exists(self.path("opt")), "declined")
+        self.assertIn("is added", self.do("install", name="codec"))
+        self.do("update")
+        self.assertEqual((self.env().extras, list(self.env().programs)), (["codec"], ["one"]))
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            cli.show(self.env(), None)
+        self.assertIn("codec 1-1 [addition]", said.getvalue())
+        pact = {**programs.load_pact(self.app, "one"), "preload": ["{root}/opt/one/libcodec.so.*", "{root}/opt/absent*", "x.so"]}
+        preload = programs.environment_of(self.env(), "/app", "one", pact)["BOX64_LD_PRELOAD"]
+        self.assertEqual(preload, self.path("opt/one/libcodec.so.8") + ":/app/fixes/x.so")
+        # Without them: a pact that wants it is enough.
+        self.do("remove", name="codec")
+        self.assertFalse(os.path.exists(self.path("opt")))
+        self.assertNotIn("extras", self.env().state)
+        self.assertTrue(os.path.exists(self.path("usr/bin/one")))
+        path = os.path.join(self.app, "pacts/programs/one.toml")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write('packages = ["codec"]\n')
+        self.addCleanup(os.remove, path)
+        self.assertIn("installed programs use it", self.do("install", name="codec"))
+        self.assertEqual(self.env().extras, [])
+        # Removed by the user: it stays away until it is installed again.
+        self.assertIn("one uses it", self.do("remove", name="codec"))
+        self.do("update")
+        self.assertFalse(os.path.exists(self.path("opt")))
+        self.do("install", name="codec")
+        self.assertTrue(os.path.exists(self.path("opt/one/libcodec.so.8")))
+        self.assertEqual((self.env().excluded, self.env().extras), ([], []))
+        self.do("remove", name="codec")
+        self.do("remove", name="one")
+        self.assertEqual(self.env().state, {"packages": {}, "programs": {}})
+
+    def test_full_screen_scale(self):
+        """fullscreenfix.c on a connection made by hand, built for this machine."""
+        import ctypes
+        import socket
+        import struct
+        library = os.path.join(self.dir, "fix.so")
+        sh("clang", "-shared", "-fPIC", "-O2", "-Wall", "-Werror", "-o", library, os.path.join(REPO, "fixes/fullscreenfix.c"))
+
+        class Part(ctypes.Structure):
+            _fields_ = [("data", ctypes.c_void_p), ("size", ctypes.c_size_t)]
+
+        class Message(ctypes.Structure):
+            _fields_ = [("name", ctypes.c_void_p), ("name_size", ctypes.c_uint), ("parts", ctypes.POINTER(Part)), ("count", ctypes.c_size_t),
+                        ("control", ctypes.c_void_p), ("control_size", ctypes.c_size_t), ("flags", ctypes.c_int)]
+
+        def text(target, op, *arguments):
+            body = b"".join(a if isinstance(a, bytes) else struct.pack("I", a) for a in arguments)
+            return struct.pack("II", target, (8 + len(body)) << 16 | op) + body
+
+        def bind(name, version, new):
+            data = name.encode() + b"\0"
+            return text(2, 0, 9, struct.pack("I", len(data)) + data + bytes(-len(data) % 4), version, new)
+
+        program, desktop = socket.socketpair()
+        self.addCleanup(program.close)
+        self.addCleanup(desktop.close)
+        with mock.patch.dict(os.environ, {"ARMISTIZIO_FULLSCREEN_SCALE": "120"}):
+            fix = ctypes.CDLL(library)
+            for function in (fix.sendmsg, fix.recvmsg):
+                function.restype, function.argtypes = ctypes.c_ssize_t, [ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
+
+            def send(data):
+                buffer = ctypes.create_string_buffer(data, len(data))
+                message = Message(parts=(Part * 1)(Part(ctypes.addressof(buffer), len(data))), count=1)
+                self.assertEqual(fix.sendmsg(program.fileno(), ctypes.byref(message), 0), len(data))
+                self.assertEqual(desktop.recv(9999), data)
+
+            def receive(data, second=4000):
+                desktop.send(data)
+                buffers = [ctypes.create_string_buffer(n) for n in (5, second)]
+                message = Message(parts=(Part * 2)(*(Part(ctypes.addressof(b), len(b)) for b in buffers)), count=2)
+                size = fix.recvmsg(program.fileno(), ctypes.byref(message), 0)
+                return b"".join(b.raw for b in buffers)[:size]
+
+            shell = bind("xdg_wm_base", 6, 11)
+            for data in (text(1, 1, 2), bind("wp_fractional_scale_manager_v1", 1, 10) + shell[:7], shell[7:],
+                         text(3, 0, 20) + text(10, 1, 21, 20) + text(11, 2, 22, 20) + text(22, 1, 23)):
+                send(data)
+            real, low = text(21, 0, 240), text(21, 0, 120)
+            window, full = text(23, 0, 1200, 960, 4, 4), text(23, 0, 1200, 960, 8, 2, 4)
+            for data, added in ((real, b""), (window, b""), (full, low), (full, b""), (real, low), (window[:9], b""), (window[9:], real)):
+                self.assertEqual(receive(data), data + added)
+            self.assertEqual(receive(full, len(full)), full, "no room: later")
+            self.assertEqual(receive(text(9, 0)), text(9, 0) + low)
+            send(text(21, 0))  # destroyed
+            self.assertEqual(receive(window), window)
+
     def test_signatures(self):
         for signer in ("revoked", "stranger"):
             self.publish(signer)
@@ -247,7 +343,7 @@ class Core(unittest.TestCase):
     def test_not_programs(self):
         self.packages["script"] = ("1-1", {"usr/bin/script": "#!/bin/sh\n"}, [])
         self.publish()
-        for name, text in (("share", "no program"), ("script", "is a script for sh"), ("nothing", "not found")):
+        for name, text in (("script", "is a script for sh"), ("nothing", "not found")):
             with self.subTest(name), self.assertRaisesRegex(Error, text):
                 self.do("install", name=name)
             self.assertEqual(self.env().state["packages"], {})
@@ -298,7 +394,8 @@ class Core(unittest.TestCase):
             found = programs.load_pact(REPO, name, libraries)
             self.assertLessEqual({"gtk3", "qt6"}, set(found["tags"]))
             for library in found["preload"]:
-                self.assertIn(f'"{library}"', build)
+                if not library.startswith("{root}/"):  # from a package
+                    self.assertIn(f'"{library}"', build)
             for fix in found["fix"]:
                 self.assertEqual(set(fix), {"symptom", "cause", "solution"})
 

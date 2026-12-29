@@ -1,6 +1,6 @@
 # Browsers based on Chromium.
 about = "Browsers and programs based on Chromium: no sandbox (Android forbids it), graphics on the GPU."
-preload = ["libchromiumfix.so"]
+preload = ["libchromiumfix.so", "libfullscreenfix.so"]
 # Opened while running, so not among the libraries the program declares.
 packages = ["gtk3", "libxss", "libglvnd", "wayland"]
 args = [
@@ -14,6 +14,12 @@ files = ["*/chrome_crashpad_handler"]
 
 [env]
 BOX64_MALLOC_HACK = "2"
+ARMISTIZIO_FULLSCREEN_SCALE = "120"  # in 120ths: pixels of a full screen window, enlarged by the desktop
+
+[[fix]]
+symptom = "videos are jerky in full screen, and not in a window"
+cause = "pages are drawn by the emulated processor: at 2400x1920 one thread is always at 100%"
+solution = "libfullscreenfix.so: a full screen window is drawn at scale 1, a quarter of the pixels at 200%"
 
 [[fix]]
 symptom = "crash (SIGTRAP) one second after start"

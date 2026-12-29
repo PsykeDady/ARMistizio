@@ -4,6 +4,7 @@
 import configparser
 import contextlib
 import fnmatch
+import glob
 import json
 import mmap
 import os
@@ -24,6 +25,10 @@ from .i18n import _
 RUNNER = "box64"
 PROTON = "proton"  # "runner" of the Windows games; no value: box64
 LOG_LIMIT = 5 << 20
+
+
+class NoProgram(Error):
+    """A package without a program to start: a library, or a set of tools."""
 
 
 def xdg(variable, fallback):
@@ -79,8 +84,20 @@ def load_pact(app_dir, name=None, libraries=(), files=(), binary=None, runner=No
     pact["tags"] = list(tags)
     pact["desktop"], pact["fullscreen"] = own.get("desktop"), own.get("fullscreen")
     pact["tested"] = own.get("tested")
+    pact["additions"] = own.get("packages", [])  # those of the program alone, not of its tags
     pact["executable"] = own.get("executable")
     return pact
+
+
+def additions(env, app_dir):
+    """{package: programs whose own pact brings it}, for those installed."""
+    found = {}
+    for name in env.programs:
+        with contextlib.suppress(Error):  # a damaged pact is told when it is used
+            for package in load_pact(app_dir, name)["additions"]:
+                if package in env.state["packages"]:
+                    found.setdefault(package, []).append(name)
+    return found
 
 
 def contains(binary, texts):
@@ -173,8 +190,8 @@ def find_program(env, name, executable=None):
     if len(commands) == 1:
         return {"executable": commands[0], "desktop": None}
     if not commands:
-        raise Error(_("{name} contains no program to start (is it a library?)", name=name))
-    raise Error(_("{name} contains several commands and none is the main one:", name=name) + " "
+        raise NoProgram(_("{name} contains no program to start (is it a library?)", name=name))
+    raise NoProgram(_("{name} contains several commands and none is the main one:", name=name) + " "
                 + ", ".join(sorted(os.path.basename(c) for c in commands)))
 
 
@@ -365,8 +382,13 @@ def environment_of(env, app_dir, name, pact):
         "XDG_DATA_DIRS": ":".join([data, os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share",
                                    env.root + "/usr/share"]),
     }
-    if pact["preload"]:
-        variables["BOX64_LD_PRELOAD"] = ":".join(os.path.join(fixes, lib) for lib in pact["preload"])
+    preload = []
+    for library in pact["preload"]:
+        # One of the x86 environment, by pattern, is optional.
+        preload += (sorted(glob.glob(glob.escape(env.root) + library[6:])) if library.startswith("{root}/")
+                    else [os.path.join(fixes, library)])
+    if preload:
+        variables["BOX64_LD_PRELOAD"] = ":".join(preload)
     for key, value in pact["env"].items():
         variables[key] = value.replace("{root}", env.root).replace("{fixes}", fixes)
         if not value:

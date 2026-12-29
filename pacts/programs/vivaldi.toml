@@ -3,8 +3,15 @@ tags = ["chromium"]
 # /usr/bin/vivaldi-stable is a shell script that only starts this.
 names = ["vivaldi-stable"]  # of the .deb package
 executable = "opt/vivaldi/vivaldi-bin"
+packages = ["vivaldi-ffmpeg-codecs"]
+preload = ["{root}/opt/vivaldi/libffmpeg.so.*"]
+
+[[fix]]
+symptom = "H.264 videos do not play: DECODER_ERROR_NOT_SUPPORTED"
+cause = "the codecs are in another package, and the script that loads them is not used here"
+solution = "package vivaldi-ffmpeg-codecs, its library loaded before the one of Vivaldi"
 
 [tested]
 version = "8.3.4191.64-1"
 device = "HONOR ROD2-W09, Arch Linux ARM under PRoot, box64 0.4.4"
-result = "web pages, Web Audio, asking for the file dialog and closing work (Wayland); about 30 seconds to the first page; WebGL uses the GPU; 1080p video plays but drops over half of the frames; downloads, accounts and long use not tried"
+result = "web pages, Web Audio, asking for the file dialog and closing work (Wayland); about 30 seconds to the first page; WebGL uses the GPU; 1080p video plays but drops over half of the frames; a small H.264 and AAC video plays to its end; downloads, accounts and long use not tried"

@@ -69,6 +69,22 @@ class Environment:
     def programs(self):
         return self.state["programs"]
 
+    @property
+    def extras(self):
+        """Packages without programs, kept because the user wants them."""
+        return self.state.get("extras", [])
+
+    @property
+    def excluded(self):
+        """Packages that a pact brings and the user removed."""
+        return self.state.get("excluded", [])
+
+    def keep_list(self, key, names):
+        """Set extras or excluded; an empty one is not written."""
+        self.state.pop(key, None)
+        if names:
+            self.state[key] = sorted(names)
+
     def save(self):
         temporary = self.state_file + ".new"
         with open(temporary, "w", encoding="utf-8") as f:

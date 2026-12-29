@@ -338,12 +338,31 @@ def main():
     outside.save()
     wait(lambda: shown("Usato da: Gioco"), "runner in use")
     assert not next(p for p in backend.programs if p["name"] == "gioco")["copied"]
+    outside.state["extras"] = ["codec"]
+    outside.state["packages"]["codec"] = {"version": "8.3", "files": []}
     outside.programs["gioco"]["patches"] = ["ita.exe"]
     outside.programs["gioco"]["tools"] = [[os.path.abspath(__file__), 1, 1], ["/absent/x.exe", 1, 1]]
     outside.save()
     wait(lambda: next(p for p in backend.programs if p["name"] == "gioco")["copied"], "copied game")
     click("Installati")
     wait(lambda: shown("Gioco"), "game in the list")
+    # A library of the user, and one that the pact of a program brings.
+    outside.state["packages"]["vivaldi-ffmpeg-codecs"] = {"version": "156", "files": []}
+    outside.programs["vivaldi"] = {"imported": True, "version": "8", "executable": "a", "desktop": None, "files": [],
+                                   "packages": [], "libraries": [], "folders": []}
+    outside.save()
+    wait(lambda: shown("aggiunta da te") and shown("usata da vivaldi") and shown("Gioco"), "programs and libraries")
+    click("Librerie (2)")
+    wait(lambda: not shown("Gioco") and shown("codec"), "libraries alone")
+    assert len([i for i in shown("Rimuovi") if i.property("text") == "Rimuovi" and i.isVisible()]) == 2
+    picture("16-libraries")
+    click("Programmi (")
+    wait(lambda: shown("Gioco") and not shown("aggiunta da te"), "programs alone")
+    click("Tutti")
+    wait(lambda: shown("aggiunta da te"), "everything")
+    del outside.programs["vivaldi"], outside.state["packages"]["vivaldi-ffmpeg-codecs"]
+    outside.save()
+    wait(lambda: not shown("usata da vivaldi"), "back")
     button = next(i for i in items() if i.objectName() == "menu-gioco")
     point = button.mapToScene(QPointF(button.width() / 2, button.height() / 2))
     QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, QPoint(int(point.x()), int(point.y())))
@@ -368,7 +387,7 @@ def main():
         QTest.qWait(300)
     click("Impostazioni")
     wait(lambda: shown("Usato da: Gioco"), "back to the runners")
-    del outside.programs["gioco"]
+    del outside.programs["gioco"], outside.state["extras"], outside.state["packages"]["codec"]
     outside.save()
     wait(lambda: not shown("Usato da: Gioco"), "game removed")
 

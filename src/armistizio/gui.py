@@ -187,7 +187,14 @@ class Backend(QObject):
                 "imported": bool(program.get("imported")),
                 "windows": programs.is_windows(self.env, name), "copied": bool(program.get("patches")),
                 "tools": [{"title": os.path.basename(t[0]), "path": t[0]} for t in program.get("tools", []) if os.path.isfile(t[0])],
-                "tested": tested["result"] if tested else ""}
+                "tested": tested["result"] if tested else "", "extra": False}
+        for name, users in {**{n: [] for n in self.env.extras}, **programs.additions(self.env, self.app_dir)}.items():
+            package = self.env.state["packages"].get(name)
+            if package and name not in self.info:
+                self.info[name] = {"name": name, "title": name, "version": package["version"] or "",
+                                   "icon": "application-x-sharedlib", "imported": False, "windows": False, "copied": False,
+                                   "tools": [], "tested": "-", "extra": True,
+                                   "use": _("used by {programs}", programs=", ".join(programs.title_of(self.env, n) for n in users)) if users else _("added by you")}
         self.running = None
         self.poll()
 
@@ -443,7 +450,7 @@ class Backend(QObject):
             if text.startswith("    ") and not title.startswith(" "):
                 name, version = title.split()[:2]
                 results.append({"name": name, "version": version, "text": text.strip(),
-                                "installed": name in self.env.programs})
+                                "installed": name in self.info})
         self._results = results[::-1][:200]  # the best matches are the last
         self.resultsChanged.emit()
 

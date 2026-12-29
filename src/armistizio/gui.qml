@@ -261,6 +261,7 @@ Kirigami.ApplicationWindow {
     Component {
         id: programsPage
         Kirigami.ScrollablePage {
+            id: programsView
             title: root.t("Installed programs")
             actions: [
                 Kirigami.Action {
@@ -283,20 +284,33 @@ Kirigami.ApplicationWindow {
                     onTriggered: textDialog.show(root.t("System check"), root.backend.check(), false)
                 }
             ]
-            header: Kirigami.InlineMessage {
-                position: Kirigami.InlineMessage.Position.Header
-                type: Kirigami.MessageType.Warning
-                visible: root.backend.blocked()
-                text: root.t("Something is missing to run x86 programs.")
-                actions: Kirigami.Action {
-                    text: root.t("Details")
-                    onTriggered: textDialog.show(root.t("System check"), root.backend.check(), false)
+            readonly property var libraries: Array.from(root.backend.programs).filter(p => p.extra)
+            readonly property var applications: Array.from(root.backend.programs).filter(p => !p.extra)
+            header: ColumnLayout {
+                spacing: 0
+                Kirigami.InlineMessage {
+                    Layout.fillWidth: true
+                    position: Kirigami.InlineMessage.Position.Header
+                    type: Kirigami.MessageType.Warning
+                    visible: root.backend.blocked()
+                    text: root.t("Something is missing to run x86 programs.")
+                    actions: Kirigami.Action {
+                        text: root.t("Details")
+                        onTriggered: textDialog.show(root.t("System check"), root.backend.check(), false)
+                    }
+                }
+                QQC2.TabBar {
+                    id: kinds
+                    Layout.fillWidth: true
+                    QQC2.TabButton { text: root.t("All") }
+                    QQC2.TabButton { text: root.t("Programs") + " (" + programsView.applications.length + ")" }
+                    QQC2.TabButton { text: root.t("Libraries") + " (" + programsView.libraries.length + ")" }
                 }
             }
 
             ListView {
                 id: list
-                model: root.backend.programs
+                model: [root.backend.programs, programsView.applications, programsView.libraries][kinds.currentIndex]
                 spacing: Kirigami.Units.smallSpacing
 
                 Kirigami.PlaceholderMessage {
@@ -304,7 +318,8 @@ Kirigami.ApplicationWindow {
                     width: parent.width - Kirigami.Units.gridUnit * 4
                     visible: list.count === 0
                     icon.name: "armistizio"
-                    text: root.t("No program yet")
+                    text: kinds.currentIndex === 2 ? root.t("No library added") : root.t("No program yet")
+                    explanation: kinds.currentIndex === 2 ? root.t("Here are the packages without programs, such as codecs, that you add or that a program needs. The other libraries are managed by ARMistizio.") : ""
                     helpfulAction: Kirigami.Action {
                         text: root.t("Install a program")
                         icon.name: "list-add"
@@ -317,7 +332,7 @@ Kirigami.ApplicationWindow {
                     required property var modelData
                     readonly property bool active: modelData.state !== ""
                     width: ListView.view.width
-                    onClicked: if (!active) root.backend.start(modelData.name)
+                    onClicked: if (!active && !modelData.extra) root.backend.start(modelData.name)
                     Accessible.name: modelData.title
 
                     contentItem: RowLayout {
@@ -347,16 +362,26 @@ Kirigami.ApplicationWindow {
                                        : item.modelData.state === "starting" ? root.t("Starting") + " ..." : "",
                                        item.modelData.version,
                                        item.modelData.imported ? root.t("imported") : "",
+                                       item.modelData.extra ? item.modelData.use : "",
                                        item.modelData.tested === "" ? root.t("not tested") : ""].filter(s => s).join(" · ")
                             }
                         }
                         QQC2.Button {
+                            visible: !item.modelData.extra
                             text: item.active ? root.t("Stop") : root.t("Start")
                             icon.name: item.active ? "media-playback-stop" : "media-playback-start"
                             onClicked: item.active ? root.backend.stop(item.modelData.name, false)
                                                    : root.backend.start(item.modelData.name)
                         }
+                        QQC2.Button {
+                            visible: item.modelData.extra
+                            enabled: !root.backend.busy
+                            text: root.t("Remove")
+                            icon.name: "edit-delete"
+                            onClicked: root.backend.remove(item.modelData.name)
+                        }
                         QQC2.ToolButton {
+                            visible: !item.modelData.extra
                             icon.name: "overflow-menu"
                             objectName: "menu-" + item.modelData.name
                             Accessible.name: "Menu"
